@@ -1,0 +1,401 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <title>本機 WebGPU + Ollama 穩定即時翻譯</title>
+  <style>
+    * { box-sizing: border-box; font-family: "Segoe UI", "Microsoft JhengHei", sans-serif; }
+    body { margin: 0; background: #101318; color: #f1f5f9; display: flex; flex-direction: column; height: 100vh; }
+    header { padding: 12px 18px; background: #181c24; border-bottom: 1px solid #2a303d; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    select, button { background: #242a36; color: #f8fafc; border: 1px solid #3a4252; border-radius: 6px; padding: 6px 11px; font-size: 13px; cursor: pointer; }
+    button.primary { background: #2563eb; border-color: #3b82f6; font-weight: bold; }
+    button.primary:disabled { background: #334155; border-color: #475569; cursor: not-allowed; }
+    button.danger { background: #dc2626; border-color: #ef4444; }
+    button.test { background: #0d9488; border-color: #14b8a6; font-weight: bold; }
+    button.test:hover { background: #0f766e; }
+    .status-bar { padding: 6px 18px; background: #14171f; font-size: 12px; color: #94a3b8; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #222733; }
+    .meter-wrap { width: 120px; height: 7px; background: #242a36; border-radius: 4px; overflow: hidden; }
+    .meter-fill { height: 100%; width: 0%; background: #22c55e; transition: width 0.06s linear; }
+    main { flex: 1; display: flex; flex-direction: column; justify-content: space-between; padding: 16px 20px; overflow: hidden; }
+    .history { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding-right: 6px; }
+    .history-item { background: #181c24; padding: 9px 14px; border-radius: 8px; border-left: 3px solid #3b82f6; }
+    .history-item .src { font-size: 13px; color: #94a3b8; margin-bottom: 3px; }
+    .history-item .trn { font-size: 15px; color: #f8fafc; }
+    .live-box { margin-top: 12px; background: rgba(15, 23, 42, 0.96); border: 1px solid #3b82f6; border-radius: 12px; padding: 16px 22px; text-align: center; box-shadow: 0 8px 28px rgba(0,0,0,0.45); }
+    .live-badge { display: inline-block; font-size: 11px; padding: 2px 8px; border-radius: 99px; background: #1e3a8a; color: #93c5fd; margin-bottom: 6px; }
+    .live-src { font-size: 17px; color: #93c5fd; min-height: 24px; margin-bottom: 6px; line-height: 1.4; }
+    .live-trn { font-size: 27px; font-weight: bold; color: #ffffff; min-height: 38px; line-height: 1.4; }
+    .cursor { display: inline-block; width: 2px; height: 1em; background: #60a5fa; margin-left: 3px; vertical-align: middle; animation: blink 0.8s infinite; }
+    @keyframes blink { 50% { opacity: 0; } }
+  </style>
+</head>
+<body>
+  <header>
+    <select id="deviceSelect" title="音源輸入裝置"><option value="">載入音訊裝置中...</option></select>
+    <select id="langSelect" title="影片語言">
+      <option value="japanese">日文 (Japanese)</option>
+      <option value="korean">韓文 (Korean)</option>
+      <option value="english">英文 (English)</option>
+      <option value="">自動偵測</option>
+    </select>
+    <select id="modelSelect" title="語音辨識模型">
+      <option value="onnx-community/whisper-small">ASR: Whisper-small (推薦)</option>
+      <option value="onnx-community/whisper-medium">ASR: Whisper-medium (最高準確)</option>
+      <option value="onnx-community/whisper-base">ASR: Whisper-base (輕量)</option>
+    </select>
+    <select id="llmSelect" title="翻譯語言模型">
+      <option value="qwen2.5:3b">翻譯: qwen2.5:3b</option>
+      <option value="qwen2.5:7b">翻譯: qwen2.5:7b (推薦)</option>
+    </select>
+    <select id="backendSelect" title="運算引擎">
+      <option value="webgpu">WebGPU 顯卡</option>
+      <option value="wasm">WASM 模式</option>
+    </select>
+    <button id="loadBtn" class="primary">1. 載入模型</button>
+    <button id="startBtn" class="primary" disabled>2. 開始翻譯</button>
+    <button id="stopBtn" class="danger" disabled>停止</button>
+    <button id="testBtn" class="test" title="免開影片直接測試 Ollama 翻譯連線與字幕顯示">測試翻譯</button>
+  </header>
+
+  <div class="status-bar">
+    <span id="statusText">狀態：可先按「測試翻譯」確認 Ollama 連線，或按「1. 載入模型」開始收音</span>
+    <div style="display:flex;align-items:center;gap:8px;">
+      <span>收音音量</span>
+      <div class="meter-wrap"><div id="meterFill" class="meter-fill"></div></div>
+    </div>
+  </div>
+
+  <main>
+    <div id="history" class="history"></div>
+    <div class="live-box">
+      <div id="liveBadge" class="live-badge">待機中</div>
+      <div id="liveSrc" class="live-src">等待語音輸入...</div>
+      <div id="liveTrn" class="live-trn">請選擇 CABLE Output 與影片語言後開始</div>
+    </div>
+  </main>
+
+  <script type="module">
+    import { pipeline, env } from "https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.1.2";
+    env.allowLocalModels = false;
+
+    const deviceSelect = document.getElementById("deviceSelect");
+    const langSelect = document.getElementById("langSelect");
+    const modelSelect = document.getElementById("modelSelect");
+    const llmSelect = document.getElementById("llmSelect");
+    const backendSelect = document.getElementById("backendSelect");
+    const loadBtn = document.getElementById("loadBtn");
+    const startBtn = document.getElementById("startBtn");
+    const stopBtn = document.getElementById("stopBtn");
+    const testBtn = document.getElementById("testBtn");
+    const statusText = document.getElementById("statusText");
+    const meterFill = document.getElementById("meterFill");
+    const liveBadge = document.getElementById("liveBadge");
+    const liveSrc = document.getElementById("liveSrc");
+    const liveTrn = document.getElementById("liveTrn");
+    const historyEl = document.getElementById("history");
+
+    let transcriber = null;
+    let isGlobalAsrBusy = false;
+    let isRecoveringSession = false;
+
+    let audioCtx = null;
+    let mediaStream = null;
+    let processor = null;
+    let isRunning = false;
+    let prevCommittedSrc = "";
+    let prevCommittedTrn = "";
+    let activeAbortCtrl = null;
+    let lastTranslatedSrc = "";
+    let lastTranslateTime = 0;
+
+    const HALLUCINATION_RE = /^(字幕|ご視聴ありがとうございました|チャンネル登録|MBC 뉴스|Thank you for watching|Thanks for watching|you|Sous-titres|Amara\.org|[\s\p{P}])+$/iu;
+
+    async function refreshDevices() {
+      try {
+        const s = await navigator.mediaDevices.getUserMedia({ audio: true });
+        s.getTracks().forEach(t => t.stop());
+      } catch (e) {}
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      deviceSelect.innerHTML = "";
+      devices.filter(d => d.kind === "audioinput").forEach((d, idx) => {
+        const opt = document.createElement("option");
+        opt.value = d.deviceId;
+        opt.textContent = d.label || `音訊輸入裝置 ${idx + 1}`;
+        if (opt.textContent.toLowerCase().includes("cable output")) opt.selected = true;
+        deviceSelect.appendChild(opt);
+      });
+    }
+    refreshDevices();
+
+    async function initPipeline(silent = false) {
+      const modelId = modelSelect.value;
+      const device = backendSelect.value;
+      if (!silent) {
+        statusText.textContent = `狀態：正在載入 ${modelId.split("/")[1]} (${device.toUpperCase()})...`;
+      }
+      const dtypeConfig = device === "webgpu"
+        ? { encoder_model: "fp16", decoder_model_merged: "q8" }
+        : { encoder_model: "q8", decoder_model_merged: "q8" };
+
+      transcriber = await pipeline("automatic-speech-recognition", modelId, {
+        dtype: dtypeConfig,
+        device: device,
+        progress_callback: (p) => {
+          if (!silent && p.status === "progress" && p.file) {
+            statusText.textContent = `下載模型中：${p.file} (${Math.round(p.progress || 0)}%)`;
+          }
+        }
+      });
+    }
+
+    loadBtn.onclick = async () => {
+      if (isGlobalAsrBusy) return;
+      loadBtn.disabled = true;
+      try {
+        await initPipeline(false);
+        statusText.textContent = "狀態：模型就緒！點擊「2. 開始翻譯」即可使用";
+        startBtn.disabled = false;
+      } catch (err) {
+        statusText.textContent = "模型載入失敗：" + err.message;
+        loadBtn.disabled = false;
+      }
+    };
+
+    async function streamTranslate(sourceText, isFinal, isTest = false) {
+      if (!sourceText) return;
+      const now = Date.now();
+      if (!isFinal) {
+        if (sourceText === lastTranslatedSrc || (now - lastTranslateTime < 1300)) return;
+      }
+      lastTranslatedSrc = sourceText;
+      lastTranslateTime = now;
+
+      if (activeAbortCtrl) activeAbortCtrl.abort();
+      const ctrl = new AbortController();
+      activeAbortCtrl = ctrl;
+
+      const systemPrompt = "你是台灣專業影片字幕翻譯員。任務是將外語語音轉錄稿準確翻譯為自然流暢的「台灣繁體中文」。嚴格規則：1. 僅輸出繁體中文譯文，禁止輸出任何解釋、括號備註、引號或原文。2. 遇到語音辨識同音錯字或斷句，請依上下文合理順暢地翻譯，不要逐字死譯。3. 絕對不可輸出簡體字。";
+      const userPrompt = (!isTest && prevCommittedSrc)
+        ? `前一句參考（勿重複翻譯）：${prevCommittedSrc}（${prevCommittedTrn}）\n請翻譯這句：${sourceText}`
+        : `請翻譯這句：${sourceText}`;
+
+      try {
+        const res = await fetch("/api/chat", {
+          method: "POST",
+          signal: ctrl.signal,
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            model: llmSelect.value,
+            stream: true,
+            options: { temperature: 0.05, top_p: 0.85 },
+            messages: [
+              { role: "system", content: systemPrompt },
+              { role: "user", content: userPrompt }
+            ]
+          })
+        });
+        if (!res.ok) {
+          statusText.textContent = `翻譯失敗 (HTTP ${res.status})：請確認 Ollama 已啟動且已下載 ${llmSelect.value}`;
+          liveBadge.textContent = "連線失敗";
+          return;
+        }
+        if (!res.body) return;
+
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder("utf-8");
+        let buffer = "";
+        let fullTrn = "";
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split("\n");
+          buffer = lines.pop();
+          for (const line of lines) {
+            if (!line.trim()) continue;
+            try {
+              const obj = JSON.parse(line);
+              if (obj.message?.content) {
+                fullTrn += obj.message.content;
+                liveTrn.innerHTML = escapeHtml(fullTrn) + (isFinal ? "" : '<span class="cursor"></span>');
+              }
+            } catch (e) {}
+          }
+        }
+        const cleaned = fullTrn.trim().replace(/^["「『]|["」』]$/g, "");
+        if (cleaned) {
+          liveTrn.innerHTML = escapeHtml(cleaned) + (isFinal ? "" : '<span class="cursor"></span>');
+        }
+        if (isFinal && cleaned) {
+          appendHistory(isTest ? `[測試] ${sourceText}` : sourceText, cleaned);
+          if (!isTest) {
+            prevCommittedSrc = sourceText;
+            prevCommittedTrn = cleaned;
+          } else {
+            liveBadge.textContent = "測試成功";
+            statusText.textContent = `狀態：測試成功！WebClientServer 與 Ollama (${llmSelect.value}) 運作正常。`;
+          }
+        }
+      } catch (err) {
+        if (err.name !== "AbortError") {
+          statusText.textContent = "翻譯串流異常：" + err.message;
+          liveBadge.textContent = "異常";
+        }
+      }
+    }
+
+    // 測試鈕事件：依據目前所選語系送出範例句測試端到端翻譯
+    testBtn.onclick = async () => {
+      const samples = {
+        japanese: "今日はとてもいい天気ですね。一緒に映画を見に行きませんか？",
+        korean: "오늘 날씨가 정말 좋네요. 같이 영화 보러 갈까요?",
+        english: "The weather is great today. Would you like to watch a movie together?",
+        "": "Hello! This is a local translation pipeline test."
+      };
+      const sampleText = samples[langSelect.value] || samples[""];
+      liveBadge.textContent = "測試連線中...";
+      liveSrc.textContent = sampleText;
+      liveTrn.innerHTML = '<span class="cursor"></span>';
+      statusText.textContent = `狀態：正在透過 8000 埠呼叫 Ollama (${llmSelect.value}) 進行測試翻譯...`;
+      await streamTranslate(sampleText, true, true);
+    };
+
+    function escapeHtml(s) {
+      return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    }
+
+    function appendHistory(src, trn) {
+      const div = document.createElement("div");
+      div.className = "history-item";
+      div.innerHTML = `<div class="src">${escapeHtml(src)}</div><div class="trn">${escapeHtml(trn)}</div>`;
+      historyEl.appendChild(div);
+      if (historyEl.children.length > 40) historyEl.removeChild(historyEl.firstChild);
+      historyEl.scrollTop = historyEl.scrollHeight;
+    }
+
+    startBtn.onclick = async () => {
+      if (!transcriber || isRunning) return;
+      const deviceId = deviceSelect.value;
+      mediaStream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          deviceId: deviceId ? { exact: deviceId } : undefined,
+          echoCancellation: false,
+          noiseSuppression: false,
+          autoGainControl: false
+        }
+      });
+
+      audioCtx = new AudioContext({ sampleRate: 16000 });
+      await audioCtx.resume();
+      const source = audioCtx.createMediaStreamSource(mediaStream);
+      processor = audioCtx.createScriptProcessor(2048, 1, 1);
+
+      let utteranceChunks = [];
+      let totalSamples = 0;
+      let hasVoice = false;
+      let lastVoiceTime = 0;
+      let lastAsrRunTime = 0;
+
+      const RMS_THRESHOLD = 0.010;
+      const STEP_INTERVAL_MS = 650;
+      const MIN_FIRST_SAMPLES = 16000 * 1.0;
+      const PAUSE_COMMIT_MS = 950;
+      const MAX_UTTERANCE_SAMPLES = 16000 * 8.5;
+
+      processor.onaudioprocess = async (e) => {
+        if (!isRunning) return;
+        const input = e.inputBuffer.getChannelData(0);
+        let sum = 0;
+        for (let i = 0; i < input.length; i++) sum += input[i] * input[i];
+        const rms = Math.sqrt(sum / input.length);
+        meterFill.style.width = Math.min(100, Math.round(rms * 1500)) + "%";
+
+        const now = Date.now();
+        if (rms >= RMS_THRESHOLD) {
+          if (!hasVoice) {
+            hasVoice = true;
+            utteranceChunks = [];
+            totalSamples = 0;
+            lastTranslatedSrc = "";
+            liveBadge.textContent = "即時辨識中...";
+          }
+          lastVoiceTime = now;
+        }
+
+        if (!hasVoice) return;
+
+        utteranceChunks.push(new Float32Array(input));
+        totalSamples += input.length;
+
+        const silenceMs = now - lastVoiceTime;
+        const shouldCommit = (silenceMs >= PAUSE_COMMIT_MS) || (totalSamples >= MAX_UTTERANCE_SAMPLES);
+        const shouldInterim = !shouldCommit && (now - lastAsrRunTime >= STEP_INTERVAL_MS) && (totalSamples >= MIN_FIRST_SAMPLES);
+
+        if ((shouldCommit || shouldInterim) && !isGlobalAsrBusy && !isRecoveringSession) {
+          isGlobalAsrBusy = true;
+          lastAsrRunTime = now;
+
+          const merged = new Float32Array(totalSamples);
+          let offset = 0;
+          for (const c of utteranceChunks) { merged.set(c, offset); offset += c.length; }
+
+          if (shouldCommit) {
+            utteranceChunks = [];
+            totalSamples = 0;
+            hasVoice = false;
+            liveBadge.textContent = "已定稿";
+          }
+
+          try {
+            const lang = langSelect.value;
+            const opts = {
+              task: "transcribe",
+              return_timestamps: false,
+              condition_on_prev_tokens: false,
+              no_repeat_ngram_size: 3
+            };
+            if (lang) opts.language = lang;
+
+            const result = await transcriber(merged, opts);
+            const srcText = (result.text || "").trim();
+            if (srcText && !/^[\[\(（【].*[\]\)）】]$/.test(srcText) && !HALLUCINATION_RE.test(srcText)) {
+              liveSrc.innerHTML = escapeHtml(srcText) + (shouldCommit ? "" : '<span class="cursor"></span>');
+              streamTranslate(srcText, shouldCommit, false);
+            }
+          } catch (err) {
+            const msg = err?.message || String(err);
+            statusText.textContent = "辨識異常：" + msg;
+            if (msg.includes("session already started") && !isRecoveringSession) {
+              isRecoveringSession = true;
+              try { await initPipeline(true); } finally { isRecoveringSession = false; }
+            }
+          } finally {
+            isGlobalAsrBusy = false;
+          }
+        }
+      };
+
+      source.connect(processor);
+      processor.connect(audioCtx.destination);
+      isRunning = true;
+      startBtn.disabled = true;
+      stopBtn.disabled = false;
+      statusText.textContent = "狀態：穩定語意即時翻譯運作中...";
+    };
+
+    stopBtn.onclick = () => {
+      isRunning = false;
+      if (activeAbortCtrl) activeAbortCtrl.abort();
+      if (processor) { processor.disconnect(); processor = null; }
+      if (audioCtx) { audioCtx.close(); audioCtx = null; }
+      if (mediaStream) { mediaStream.getTracks().forEach(t => t.stop()); mediaStream = null; }
+      meterFill.style.width = "0%";
+      liveBadge.textContent = "已停止";
+      startBtn.disabled = false;
+      stopBtn.disabled = true;
+      statusText.textContent = "狀態：已停止收音。";
+    };
+  </script>
+</body>
+</html>
