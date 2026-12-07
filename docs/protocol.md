@@ -1,69 +1,81 @@
-# Live Sub Translator 通訊協定規格（v0.1）
+# Live Sub Translator 通訊協定（v0.1）
 
-本文件定義「音訊擷取端」、「Java 核心辨識與 AI 翻譯服務」與「JS 字幕疊加介面」之間的資料交換標準。
+本文件定義音訊擷取端、Java 核心辨識翻譯管線（`core-pipeline`）與各平台字幕疊加層（`shared-ui`、`windows-client`、`android-client`）之間的資料格式與傳輸方式。
 
----
+## 1. 音訊串流規格（Audio Input）
 
-## 1. 音訊傳輸規格（Audio Format）
+音訊擷取端傳送給 `core-pipeline` 的原始音訊統一採用無壓縮 PCM 格式，以降低編解碼延遲：
 
-端側擷取到直播、串流或本機影片音訊後，統一轉為以下 PCM 格式送出：
+| 參數 | 規格 | 說明 |
+| --- | --- | --- |
+| 編碼格式 | Linear PCM（Signed 16-bit） | 無檔頭（Raw PCM） |
+| 取樣率（Sample Rate） | `16000 Hz`（16 kHz） | 符合主流語音辨識（ASR）模型輸入標準 |
+| 聲道數（Channels） | `1`（Mono 單聲道） | 若來源為立體聲需先混音為單聲道 |
+| 位元組序（Endianness） | Little-Endian（`PCM_S16LE`） | 每個樣本佔 2 Bytes |
+| 建議封包間隔 | `20 ms` ~ `100 ms` | 例如 40 ms 對應 640 個樣本（1,280 Bytes） |
 
-- **取樣率（Sample Rate）**：`16000 Hz`
-- **聲道數（Channels）**：`1`（單聲道 Mono）
-- **位元深度（Bit Depth）**：`16-bit signed`（Little-Endian）
-- **傳輸方式**：透過 WebSocket（預設 `ws://127.0.0.1:8765/ws`）以二進位封包（Binary Frame）持續送出切片。
+## 2. 控制指令（Control Messages）
 
----
+用戶端或控制器透過 JSON 文字訊息控制管線狀態與語言設定：
 
-## 2. 控制指令規格（Control Commands）
-
-前端介面或客戶端透過 WebSocket 傳送 UTF-8 JSON 文字給核心服務：
+### 啟動／更新設定（`config`）
 
 ```json
 {
-  "type": "command",
-  "command": "start_session",
+  "type": "config",
   "sourceLang": "ja",
   "targetLang": "zh-TW",
-  "aiOptions": {
-    "useContextWindow": true,
-    "style": "natural_colloquial",
-    "glossary": {
-      "gg": "GG"
-    }
-  }
+  "enableInterim": true
 }
 ```
 
-- `command` 可用值：
-  - `start_session`：開始翻譯工作階段
-  - `update_config`：翻譯進行中切換語言、風格或術語表
-  - `stop_session`：停止翻譯工作階段
-  - `reset_context`：切換直播台或影片片段時，清空舊的 AI 上下文記憶
-- `sourceLang` 可用值：`en`（英文）、`ja`（日文）、`ko`（韓文）
-- `targetLang` 預設值：`zh-TW`（繁體中文）
+### 停止串流（`stop`）
 
----
+```json
+{
+  "type": "stop",
+  "reason": "user_requested"
+}
+```
 
-## 3. 字幕推送格式（Subtitle JSON）
+## 3. 字幕輸出封包（Subtitle Output）
 
-核心服務完成語音辨識與 AI 翻譯後，透過 WebSocket 推送此結構給字幕疊加層：
+`core-pipeline` 產出辨識與翻譯結果後，統一封裝為以下 JSON 結構：
 
 ```json
 {
   "type": "subtitle",
-  "utteranceId": "utt-001",
+  "segmentId": "seg-0014",
   "state": "interim",
   "sourceLang": "ja",
   "targetLang": "zh-TW",
-  "sourceText": "ちょっと待って",
-  "translatedText": "等一下",
-  "timestampMs": 12500
+  "sourceText": "ちょっと待って、さっきのプレイ",
+  "translatedText": "等一下，剛剛那波操作",
+  "timestamp": 1733581200450
 }
 ```
 
-- `utteranceId`：同一句話的唯一編號（同一句從草稿更新到定稿時編號不變，方便前端原地覆蓋更新）。
-- `state`：
-  - `interim`：辨識與翻譯進行中的草稿（字還會變動）。
-  - `final`：該句講完並確認定稿（鎖定顯示，並納入後續句子的 AI 上下文）。
-- `timestampMs`：時間戳記（毫秒），用於直播即時顯示與本機影片時間軸對齊。
+### 欄位定義
+
+| 欄位名稱 | 型別 | 必填 | 說明 |
+| --- | --- | --- | --- |
+| `type` | `string` | 是 | 固定為 `"subtitle"` |
+| `segmentId` | `string` | 是 | 同一句話的識別碼；草稿更新至定稿時維持相同 ID |
+| `state` | `string` | 是 | `"interim"`（辨識中草稿，前端以淺藍色顯示）或 `"final"`（句尾定稿，前端以純白色顯示） |
+| `sourceLang` | `string` | 否 | 辨識出的原文語言代碼（如 `"ja"`、`"en"`） |
+| `targetLang` | `string` | 否 | 翻譯目標語言代碼（預設 `"zh-TW"`） |
+| `sourceText` | `string` | 是 | 語音辨識原文（若無內容則傳空字串 `""`） |
+| `translatedText` | `string` | 是 | 翻譯後字幕（若清空畫面則傳空字串 `""`） |
+| `timestamp` | `number` | 否 | 產生該封包的 Unix 毫秒時間戳 |
+
+## 4. 傳輸通道對應
+
+不同平台用戶端依環境支援度採用對應的接收方式：
+
+1. **WebSocket 雙向傳輸（`shared-ui` / `android-client`）**
+   - 預設端點：`ws://127.0.0.1:8765/ws`
+   - Binary Frame：傳送第 1 節定義的 16 kHz PCM 音訊區塊。
+   - Text Frame：傳送第 2 節控制指令與第 3 節字幕 JSON 封包。
+2. **本機檔案輪詢（`windows-client/overlay.ps1`）**
+   - 檔案路徑：`windows-client/live-sub.json`（UTF-8 無 BOM 編碼）。
+   - 寫入方式：`core-pipeline` 應先寫入暫存檔（如 `live-sub.json.tmp`），再以原子重新命名（Atomic Move）覆蓋 `live-sub.json`，避免 PowerShell 讀取到寫入一半的殘缺 JSON。

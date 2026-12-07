@@ -33,3 +33,9 @@ Thumbs.db
 .env
 *.env.local
 secrets.json
+
+# Project-specific runtime data
+windows-client/node_modules/
+windows-client/live-sub.json
+windows-client/live-sub.json.tmp
+core-pipeline/out/
