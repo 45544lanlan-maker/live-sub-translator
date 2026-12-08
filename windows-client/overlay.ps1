@@ -1,396 +1,310 @@
 ﻿param(
-    [switch]$Demo,
-    [string]$SubtitlePath = "",
-    [ValidateRange(0.3, 1.0)][double]$Opacity = 0.88,
-    [ValidateRange(0.3, 1.0)][double]$WidthRatio = 0.78,
-    [ValidateRange(1.0, 30.0)][double]$FinalDisplaySeconds = 5.5,
-    [ValidateRange(2.0, 60.0)][double]$InterimTimeoutSeconds = 8.0
+    [string]$SubPath = "$PSScriptRoot\live-sub.json",
+    [int]$MaxHistory = 2
 )
 
-$ErrorActionPreference = "Stop"
-Add-Type -AssemblyName System.Windows.Forms
-Add-Type -AssemblyName System.Drawing
-[System.Windows.Forms.Application]::EnableVisualStyles()
+Add-Type -AssemblyName PresentationFramework
+Add-Type -AssemblyName PresentationCore
+Add-Type -AssemblyName WindowsBase
 
-if (-not ("OverlayNative" -as [type])) {
-    Add-Type -TypeDefinition @"
-using System;
-using System.Runtime.InteropServices;
+[xml]$xaml = @"
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Live Bilingual Subtitles"
+        Width="1120"
+        SizeToContent="Height"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        Topmost="True"
+        ShowInTaskbar="True"
+        ResizeMode="NoResize">
+    <Border x:Name="RootBorder"
+            Background="#F0141822"
+            BorderBrush="#667DA6FF"
+            BorderThickness="1"
+            CornerRadius="16"
+            Padding="24,16,24,18"
+            Margin="8">
+        <Border.Effect>
+            <DropShadowEffect Color="#000000" BlurRadius="22" ShadowDepth="5" Opacity="0.68"/>
+        </Border.Effect>
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
 
-public static class OverlayNative {
-    [DllImport("user32.dll", SetLastError = true)]
-    public static extern int GetWindowLong(IntPtr hWnd, int nIndex);
-    [DllImport("user32.dll", SetLastError = true)]
-    public static extern int SetWindowLong(IntPtr hWnd, int nIndex, int dwNewLong);
-    [DllImport("user32.dll", SetLastError = true)]
-    public static extern bool RegisterHotKey(IntPtr hWnd, int id, uint modifiers, uint key);
-    [DllImport("user32.dll", SetLastError = true)]
-    public static extern bool UnregisterHotKey(IntPtr hWnd, int id);
+            <!-- 頂部狀態與關閉列（可拖曳移動整個字幕視窗） -->
+            <Grid Grid.Row="0" Margin="0,0,0,10">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Border x:Name="LiveIndicator"
+                            Width="8" Height="8"
+                            CornerRadius="4"
+                            Background="#38BDF8"
+                            Margin="0,0,8,0"
+                            VerticalAlignment="Center"/>
+                    <TextBlock x:Name="StatusLabel"
+                               Text="即時雙語字幕  ·  可拖曳移動"
+                               Foreground="#A9B7CB"
+                               FontFamily="Microsoft JhengHei UI"
+                               FontSize="11.5"
+                               VerticalAlignment="Center"/>
+                    <Border x:Name="LangBadge"
+                            Background="#1E293B"
+                            BorderBrush="#334155"
+                            BorderThickness="1"
+                            CornerRadius="6"
+                            Padding="7,2"
+                            Margin="10,0,0,0">
+                        <TextBlock x:Name="LangBadgeText"
+                                   Text="AUTO"
+                                   Foreground="#FBBF24"
+                                   FontFamily="Consolas"
+                                   FontSize="10"
+                                   FontWeight="Bold"/>
+                    </Border>
+                </StackPanel>
+                <Button x:Name="CloseBtn"
+                        Content="✕"
+                        Width="22" Height="22"
+                        HorizontalAlignment="Right"
+                        Background="Transparent"
+                        BorderThickness="0"
+                        Foreground="#94A3B8"
+                        FontSize="12"
+                        Cursor="Hand"/>
+            </Grid>
 
-    public const int GWL_EXSTYLE = -20;
-    public const int WS_EX_LAYERED = 0x80000;
-    public const int WS_EX_TRANSPARENT = 0x20;
-    public const uint MOD_ALT = 0x0001;
-    public const uint MOD_CONTROL = 0x0002;
-}
+            <!-- 前幾句歷史雙語紀錄區 -->
+            <StackPanel x:Name="HistoryPanel" Grid.Row="1" Margin="0,0,0,4"/>
+
+            <!-- 分隔線 -->
+            <Border x:Name="DividerLine"
+                    Grid.Row="1"
+                    Height="1"
+                    Background="#24FFFFFF"
+                    VerticalAlignment="Bottom"
+                    Margin="0,6,0,6"
+                    Visibility="Collapsed"/>
+
+            <!-- 目前最新一句（原文 + 繁中翻譯） -->
+            <Border Grid.Row="2"
+                    Background="#18212D"
+                    BorderBrush="#4A6680"
+                    BorderThickness="1"
+                    CornerRadius="10"
+                    Padding="14,10,14,12"
+                    Margin="0,2,0,0">
+                <StackPanel>
+                    <TextBlock Text="原文"
+                               Foreground="#7DD3FC"
+                               FontFamily="Microsoft JhengHei UI"
+                               FontSize="10"
+                               FontWeight="Bold"
+                               Margin="0,0,0,3"/>
+                    <TextBlock x:Name="CurrentSrcText"
+                               Text="正在啟動翻譯管線..."
+                               Foreground="#B8C4D4"
+                               FontFamily="Malgun Gothic, Yu Gothic UI, Microsoft JhengHei UI"
+                               FontSize="15"
+                               TextWrapping="Wrap"
+                               Margin="0,0,0,8"/>
+                    <Border Height="1" Background="#2C3A4A" Margin="0,0,0,7"/>
+                    <TextBlock Text="繁體中文譯文"
+                               Foreground="#A7F3D0"
+                               FontFamily="Microsoft JhengHei UI"
+                               FontSize="10"
+                               FontWeight="Bold"
+                               Margin="0,0,0,3"/>
+                    <TextBlock x:Name="CurrentTrnText"
+                               Text="正在準備載入語音與翻譯模型..."
+                               Foreground="#FFFFFF"
+                               FontFamily="Microsoft JhengHei UI"
+                               FontSize="26"
+                               FontWeight="Bold"
+                               TextWrapping="Wrap"/>
+                </StackPanel>
+            </Border>
+        </Grid>
+    </Border>
+</Window>
 "@
-}
 
-if (-not ("OverlayHotkeyMessageFilter" -as [type])) {
-    Add-Type -TypeDefinition @"
-using System;
-using System.Windows.Forms;
+$reader = New-Object System.Xml.XmlNodeReader $xaml
+$window = [Windows.Markup.XamlReader]::Load($reader)
 
-public sealed class OverlayHotkeyMessageFilter : IMessageFilter {
-    public Action OnHotkey;
-    public bool PreFilterMessage(ref Message message) {
-        if (message.Msg == 0x0312 && message.WParam.ToInt32() == 9001) {
-            if (OnHotkey != null) OnHotkey();
-            return true;
+$statusLabel    = $window.FindName("StatusLabel")
+$liveIndicator  = $window.FindName("LiveIndicator")
+$langBadgeText  = $window.FindName("LangBadgeText")
+$closeBtn       = $window.FindName("CloseBtn")
+$historyPanel   = $window.FindName("HistoryPanel")
+$dividerLine    = $window.FindName("DividerLine")
+$currentSrcText = $window.FindName("CurrentSrcText")
+$currentTrnText = $window.FindName("CurrentTrnText")
+
+$workArea = [System.Windows.SystemParameters]::WorkArea
+$window.Left = [Math]::Max($workArea.Left + 10, ($workArea.Width - $window.Width) / 2 + $workArea.Left)
+$script:BottomAnchor = $workArea.Bottom - 26
+$script:IsDragging = $false
+
+$window.Add_SizeChanged({
+    if (-not $script:IsDragging -and $window.ActualHeight -gt 0) {
+        $window.Top = [Math]::Max($workArea.Top + 10, $script:BottomAnchor - $window.ActualHeight)
+    }
+})
+
+$window.Add_MouseLeftButtonDown({
+    param($sender, $e)
+    if ($e.ButtonState -eq [System.Windows.Input.MouseButtonState]::Pressed) {
+        $script:IsDragging = $true
+        try {
+            $window.DragMove()
+            $script:BottomAnchor = $window.Top + $window.ActualHeight
+        } finally {
+            $script:IsDragging = $false
         }
-        return false;
-    }
-}
-"@ -ReferencedAssemblies System.Windows.Forms
-}
-
-$scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
-$liveSubPath = if ([string]::IsNullOrWhiteSpace($SubtitlePath)) {
-    Join-Path $scriptDir "live-sub.json"
-} elseif ([System.IO.Path]::IsPathRooted($SubtitlePath)) {
-    $SubtitlePath
-} else {
-    Join-Path (Get-Location).Path $SubtitlePath
-}
-$liveSubPath = [System.IO.Path]::GetFullPath($liveSubPath)
-$hotkeyId = 9001
-$script:clickThrough = $false
-$script:hotkeyRegistered = $false
-$script:messageFilterAdded = $false
-
-$screen = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
-$windowWidth = [Math]::Min(1080, [Math]::Max(480, [int]($screen.Width * $WidthRatio)))
-$windowOpacity = [float]$Opacity
-
-$form = New-Object System.Windows.Forms.Form
-$form.Text = "Live Sub Overlay"
-$form.FormBorderStyle = [System.Windows.Forms.FormBorderStyle]::None
-$form.TopMost = $true
-$form.ShowInTaskbar = $false
-$form.StartPosition = [System.Windows.Forms.FormStartPosition]::Manual
-$form.BackColor = [System.Drawing.Color]::FromArgb(18, 22, 30)
-$form.Opacity = $windowOpacity
-$form.KeyPreview = $true
-$form.Width = $windowWidth
-$form.Height = 96
-$form.Left = [int](($screen.Width - $windowWidth) / 2)
-$form.Top = $screen.Bottom - $form.Height - 28
-
-$statusBadge = New-Object System.Windows.Forms.Label
-$statusBadge.Text = "置頂字幕就緒（拖曳移動 | Ctrl+Alt+T 切換穿透 | Esc 關閉）"
-$statusBadge.ForeColor = [System.Drawing.Color]::FromArgb(148, 163, 184)
-$statusBadge.Font = [System.Drawing.Font]::new("Microsoft JhengHei", [single]8.5)
-$statusBadge.AutoSize = $true
-$statusBadge.Location = [System.Drawing.Point]::new(14, 6)
-
-$sourceLabel = New-Object System.Windows.Forms.Label
-$sourceLabel.ForeColor = [System.Drawing.Color]::FromArgb(147, 197, 253)
-$sourceLabel.Font = [System.Drawing.Font]::new("Microsoft JhengHei", [single]11)
-$sourceLabel.AutoSize = $false
-$sourceLabel.AutoEllipsis = $true
-$sourceLabel.Location = [System.Drawing.Point]::new(14, 24)
-$sourceLabel.Width = $windowWidth - 28
-$sourceLabel.Height = 24
-$sourceLabel.TextAlign = [System.Drawing.ContentAlignment]::MiddleCenter
-
-$translationLabel = New-Object System.Windows.Forms.Label
-$translationLabel.Text = "等待即時翻譯字幕..."
-$translationLabel.ForeColor = [System.Drawing.Color]::White
-$translationLabel.Font = [System.Drawing.Font]::new("Microsoft JhengHei", [single]17, [System.Drawing.FontStyle]::Bold)
-$translationLabel.AutoSize = $false
-$translationLabel.AutoEllipsis = $true
-$translationLabel.Location = [System.Drawing.Point]::new(14, 50)
-$translationLabel.Width = $windowWidth - 28
-$translationLabel.Height = 40
-$translationLabel.TextAlign = [System.Drawing.ContentAlignment]::MiddleCenter
-
-$form.Controls.Add($statusBadge)
-$form.Controls.Add($sourceLabel)
-$form.Controls.Add($translationLabel)
-
-$script:dragging = $false
-$script:dragScreenStart = [System.Drawing.Point]::Empty
-$script:dragFormStart = [System.Drawing.Point]::Empty
-$onMouseDown = {
-    param($sender, $eventArgs)
-    if (-not $script:clickThrough -and $eventArgs.Button -eq [System.Windows.Forms.MouseButtons]::Left) {
-        $script:dragging = $true
-        $script:dragScreenStart = [System.Windows.Forms.Cursor]::Position
-        $script:dragFormStart = [System.Drawing.Point]::new($form.Left, $form.Top)
-        $form.Capture = $true
-    }
-}
-$onMouseMove = {
-    param($sender, $eventArgs)
-    if ($script:dragging) {
-        $cursor = [System.Windows.Forms.Cursor]::Position
-        $left = $script:dragFormStart.X + $cursor.X - $script:dragScreenStart.X
-        $top = $script:dragFormStart.Y + $cursor.Y - $script:dragScreenStart.Y
-        $vs = [System.Windows.Forms.SystemInformation]::VirtualScreen
-        $left = [Math]::Max($vs.Left, [Math]::Min($vs.Right - $form.Width, $left))
-        $top = [Math]::Max($vs.Top, [Math]::Min($vs.Bottom - $form.Height, $top))
-        $form.Location = [System.Drawing.Point]::new([int]$left, [int]$top)
-    }
-}
-$onMouseUp = {
-    $script:dragging = $false
-    $form.Capture = $false
-}
-
-foreach ($control in @($form, $statusBadge, $sourceLabel, $translationLabel)) {
-    $control.Add_MouseDown($onMouseDown)
-    $control.Add_MouseMove($onMouseMove)
-    $control.Add_MouseUp($onMouseUp)
-}
-
-$form.Add_KeyDown({
-    param($sender, $eventArgs)
-    if ($eventArgs.KeyCode -eq [System.Windows.Forms.Keys]::Escape) {
-        $form.Close()
     }
 })
 
-function Toggle-ClickThrough {
-    $style = [OverlayNative]::GetWindowLong($form.Handle, [OverlayNative]::GWL_EXSTYLE)
-    if (-not $script:clickThrough) {
-        $newStyle = $style -bor [OverlayNative]::WS_EX_LAYERED -bor [OverlayNative]::WS_EX_TRANSPARENT
-        [void][OverlayNative]::SetWindowLong($form.Handle, [OverlayNative]::GWL_EXSTYLE, $newStyle)
-        $script:clickThrough = $true
-        $statusBadge.Text = "[滑鼠穿透已開啟] 按 Ctrl+Alt+T 恢復可拖曳狀態"
-        $form.Opacity = [Math]::Max([double]0.3, [double]$windowOpacity - 0.10)
-    } else {
-        $newStyle = $style -band (-bnot [OverlayNative]::WS_EX_TRANSPARENT)
-        [void][OverlayNative]::SetWindowLong($form.Handle, [OverlayNative]::GWL_EXSTYLE, $newStyle)
-        $script:clickThrough = $false
-        $statusBadge.Text = "置頂字幕就緒（拖曳移動 | Ctrl+Alt+T 切換穿透 | Esc 關閉）"
-        $form.Opacity = $windowOpacity
-    }
-}
-
-$hotkeyFilter = New-Object OverlayHotkeyMessageFilter
-$hotkeyFilter.OnHotkey = [Action]{ Toggle-ClickThrough }
-[System.Windows.Forms.Application]::AddMessageFilter($hotkeyFilter)
-$script:messageFilterAdded = $true
-
-$form.Add_HandleCreated({
-    $modifiers = [OverlayNative]::MOD_CONTROL -bor [OverlayNative]::MOD_ALT
-    $script:hotkeyRegistered = [OverlayNative]::RegisterHotKey(
-        $form.Handle,
-        $hotkeyId,
-        $modifiers,
-        [uint32][System.Windows.Forms.Keys]::T
-    )
-    if (-not $script:hotkeyRegistered) {
-        $errorCode = [Runtime.InteropServices.Marshal]::GetLastWin32Error()
-        $statusBadge.Text = "Ctrl+Alt+T 無法註冊（錯誤 $errorCode）"
-        [Console]::Error.WriteLine("[Overlay] RegisterHotKey failed: $errorCode")
+$window.Add_KeyDown({
+    param($sender, $e)
+    if ($e.Key -eq [System.Windows.Input.Key]::Escape) {
+        $window.Close()
     }
 })
 
-$form.Add_FormClosing({
-    if ($script:hotkeyRegistered) {
-        [void][OverlayNative]::UnregisterHotKey($form.Handle, $hotkeyId)
-        $script:hotkeyRegistered = $false
-    }
+$closeBtn.Add_Click({
+    $window.Close()
 })
 
-$script:srcFontSize = 11
-$script:trnFontSize = 17
-function Update-SubtitleLayout([string]$source, [string]$translation, [string]$state) {
-    if ($null -eq $source) { $source = "" }
-    if ($null -eq $translation) { $translation = "" }
+$script:LastSig = ""
 
-    $sourceLabel.Text = $source
-    $translationLabel.Text = $translation
-    $translationLabel.ForeColor = if ($state -eq "interim") {
-        [System.Drawing.Color]::FromArgb(186, 230, 253)
-    } else {
-        [System.Drawing.Color]::White
+$timer = New-Object System.Windows.Threading.DispatcherTimer
+$timer.Interval = [TimeSpan]::FromMilliseconds(85)
+$tickHandler = {
+    if (-not (Test-Path -LiteralPath $SubPath)) { return }
+
+    $rawJson = $null
+    for ($i = 0; $i -lt 5; $i++) {
+        try {
+            $fs = [System.IO.File]::Open($SubPath, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
+            $sr = New-Object System.IO.StreamReader($fs, [System.Text.Encoding]::UTF8)
+            $rawJson = $sr.ReadToEnd()
+            $sr.Close()
+            $fs.Close()
+            break
+        } catch {
+            Start-Sleep -Milliseconds 10
+        }
     }
 
-    $sourceSize = if ($source.Length -gt 90) { 9 } elseif ($source.Length -gt 55) { 10 } else { 11 }
-    if ($sourceSize -ne $script:srcFontSize) {
-        $oldFont = $sourceLabel.Font
-        $sourceLabel.Font = [System.Drawing.Font]::new("Microsoft JhengHei", [single]$sourceSize)
-        $script:srcFontSize = $sourceSize
-        $oldFont.Dispose()
-    }
+    if ([string]::IsNullOrWhiteSpace($rawJson)) { return }
 
-    $translationSize = if ($translation.Length -gt 48) { 13 } elseif ($translation.Length -gt 32) { 15 } else { 17 }
-    if ($translationSize -ne $script:trnFontSize) {
-        $oldFont = $translationLabel.Font
-        $translationLabel.Font = [System.Drawing.Font]::new("Microsoft JhengHei", [single]$translationSize, [System.Drawing.FontStyle]::Bold)
-        $script:trnFontSize = $translationSize
-        $oldFont.Dispose()
-    }
-
-    $availableWidth = [Math]::Max(240, $form.Width - 28)
-    $sourceSizeInfo = [System.Windows.Forms.TextRenderer]::MeasureText(
-        $(if ([string]::IsNullOrWhiteSpace($source)) { " " } else { $source }),
-        $sourceLabel.Font,
-        [System.Drawing.Size]::new([int]$availableWidth, 1000),
-        [System.Windows.Forms.TextFormatFlags]::WordBreak
-    )
-    $translationSizeInfo = [System.Windows.Forms.TextRenderer]::MeasureText(
-        $(if ([string]::IsNullOrWhiteSpace($translation)) { " " } else { $translation }),
-        $translationLabel.Font,
-        [System.Drawing.Size]::new([int]$availableWidth, 1000),
-        [System.Windows.Forms.TextFormatFlags]::WordBreak
-    )
-
-    $sourceHeight = [Math]::Max(24, [int]$sourceSizeInfo.Height)
-    $translationHeight = [Math]::Max(40, [int]$translationSizeInfo.Height)
-    $hasText = -not [string]::IsNullOrWhiteSpace($source) -or -not [string]::IsNullOrWhiteSpace($translation)
-    $neededHeight = if ($hasText) {
-        [Math]::Max(96, [Math]::Min(180, 66 + $sourceHeight + $translationHeight))
-    } else {
-        96
-    }
-    $translationTop = 28 + $sourceHeight
-    $sourceLabel.Height = $sourceHeight
-    $translationLabel.Location = [System.Drawing.Point]::new(14, [int]$translationTop)
-    $translationLabel.Height = [Math]::Max(40, $neededHeight - $translationTop - 8)
-
-    if ($form.Height -ne $neededHeight) {
-        $vs = [System.Windows.Forms.SystemInformation]::VirtualScreen
-        $newTop = [Math]::Max($vs.Top, [Math]::Min($vs.Bottom - $neededHeight, $form.Bottom - $neededHeight))
-        $form.SetBounds($form.Left, [int]$newTop, $form.Width, [int]$neededHeight)
-    }
-}
-
-$demoSamples = @(
-    @{ state = "interim"; src = "ちょっと待って…"; trn = "等一下……" },
-    @{ state = "final"; src = "ちょっと待って、さっきのプレイもう一回見たい！"; trn = "等一下，剛剛那波操作想再看一次！" },
-    @{ state = "final"; src = "If we push mid right now, they won't have time to reset."; trn = "如果我們現在直接推中路，他們會來不及重整陣型。" }
-)
-
-$script:lastWriteUtc = [DateTime]::MinValue
-$script:lastRawJson = ""
-$script:lastFinalAt = [DateTime]::MaxValue
-$script:lastInterimAt = [DateTime]::MaxValue
-$script:demoIndex = 0
-$script:nextDemoAt = [DateTime]::UtcNow
-$script:lastErrorMessage = ""
-
-if ($Demo -and -not (Test-Path -LiteralPath $liveSubPath)) {
-    $sample = $demoSamples[0]
-    Update-SubtitleLayout $sample.src $sample.trn $sample.state
-    $script:demoIndex = 1
-    $script:nextDemoAt = [DateTime]::UtcNow.AddSeconds(2.5)
-}
-
-$timer = New-Object System.Windows.Forms.Timer
-$timer.Interval = 80
-$timer.Add_Tick({
     try {
-        if (-not (Test-Path -LiteralPath $liveSubPath)) {
-            if ($Demo) {
-                if ([DateTime]::UtcNow -ge $script:nextDemoAt) {
-                    $sample = $demoSamples[$script:demoIndex % $demoSamples.Count]
-                    Update-SubtitleLayout $sample.src $sample.trn $sample.state
-                    $script:demoIndex++
-                    $script:nextDemoAt = [DateTime]::UtcNow.AddSeconds(2.5)
-                }
-            } elseif ($script:lastWriteUtc -ne [DateTime]::MinValue) {
-                Update-SubtitleLayout "" "" "final"
-                $script:lastWriteUtc = [DateTime]::MinValue
-                $script:lastRawJson = ""
-                $script:lastFinalAt = [DateTime]::MaxValue
-                $script:lastInterimAt = [DateTime]::MaxValue
-            }
-            return
-        }
-
-        $item = Get-Item -LiteralPath $liveSubPath
-        if ($item.LastWriteTimeUtc -ne $script:lastWriteUtc) {
-            $stream = [System.IO.File]::Open(
-                $liveSubPath,
-                [System.IO.FileMode]::Open,
-                [System.IO.FileAccess]::Read,
-                ([System.IO.FileShare]::ReadWrite -bor [System.IO.FileShare]::Delete)
-            )
-            $reader = [System.IO.StreamReader]::new($stream, [System.Text.Encoding]::UTF8, $true)
-            try {
-                $raw = $reader.ReadToEnd()
-            } finally {
-                $reader.Dispose()
-            }
-
-            if ([string]::IsNullOrWhiteSpace($raw)) {
-                Update-SubtitleLayout "" "" "final"
-                $script:lastRawJson = ""
-                $script:lastFinalAt = [DateTime]::MaxValue
-                $script:lastInterimAt = [DateTime]::MaxValue
-            } else {
-                $data = $raw | ConvertFrom-Json
-                if ($raw -ne $script:lastRawJson) {
-                    $sourceText = if ($null -eq $data.sourceText) { "" } else { [string]$data.sourceText }
-                    $translatedText = if ($null -eq $data.translatedText) { "" } else { [string]$data.translatedText }
-                    $subtitleState = if ([string]$data.state -eq "interim") { "interim" } else { "final" }
-                    $hasText = -not [string]::IsNullOrWhiteSpace($sourceText) -or -not [string]::IsNullOrWhiteSpace($translatedText)
-                    Update-SubtitleLayout $sourceText $translatedText $subtitleState
-                    $script:lastRawJson = $raw
-
-                    if ($subtitleState -eq "final" -and -not [string]::IsNullOrWhiteSpace($translatedText)) {
-                        $script:lastFinalAt = [DateTime]::UtcNow
-                        $script:lastInterimAt = [DateTime]::MaxValue
-                    } elseif ($subtitleState -eq "interim" -and $hasText) {
-                        $script:lastInterimAt = [DateTime]::UtcNow
-                        $script:lastFinalAt = [DateTime]::MaxValue
-                    } else {
-                        $script:lastFinalAt = [DateTime]::MaxValue
-                        $script:lastInterimAt = [DateTime]::MaxValue
-                    }
-                }
-            }
-            $script:lastWriteUtc = $item.LastWriteTimeUtc
-        }
-
-        if ($script:lastFinalAt -ne [DateTime]::MaxValue -and
-            ([DateTime]::UtcNow - $script:lastFinalAt).TotalSeconds -ge $FinalDisplaySeconds) {
-            Update-SubtitleLayout "" "" "final"
-            $script:lastFinalAt = [DateTime]::MaxValue
-        }
-        if ($script:lastInterimAt -ne [DateTime]::MaxValue -and
-            ([DateTime]::UtcNow - $script:lastInterimAt).TotalSeconds -ge $InterimTimeoutSeconds) {
-            Update-SubtitleLayout "" "" "final"
-            $script:lastInterimAt = [DateTime]::MaxValue
-        }
-        $script:lastErrorMessage = ""
+        $data = $rawJson | ConvertFrom-Json
     } catch {
-        $message = $_.Exception.Message
-        if ($message -ne $script:lastErrorMessage) {
-            [Console]::Error.WriteLine("[Overlay Error] " + $message)
-            $script:lastErrorMessage = $message
+        return
+    }
+
+    $histCount = if ($data.history) { @($data.history).Count } else { 0 }
+    $histSig = ""
+    if ($histCount -gt 0) {
+        $histSig = (@($data.history) | ForEach-Object { "$($_.segmentId):$($_.translatedText)" }) -join "|"
+    }
+    $sig = "$($data.segmentId)|$($data.state)|$($data.sourceText)|$($data.translatedText)|$histSig"
+    if ($sig -eq $script:LastSig) { return }
+    $script:LastSig = $sig
+
+    # 1. 渲染前幾句歷史字幕（由舊到新排列在上方）
+    $historyPanel.Children.Clear()
+    $histList = @()
+    if ($data.history) {
+        $histList = @($data.history)
+        if ($histList.Count -gt $MaxHistory) {
+            $histList = $histList[($histList.Count - $MaxHistory)..($histList.Count - 1)]
         }
     }
+
+    if ($histList.Count -gt 0) {
+        $dividerLine.Visibility = [System.Windows.Visibility]::Visible
+        foreach ($item in $histList) {
+            $itemCard = New-Object System.Windows.Controls.Border
+            $itemCard.Background = [System.Windows.Media.BrushConverter]::new().ConvertFromString("#171F2A")
+            $itemCard.BorderBrush = [System.Windows.Media.BrushConverter]::new().ConvertFromString("#263244")
+            $itemCard.BorderThickness = New-Object System.Windows.Thickness(1)
+            $itemCard.CornerRadius = New-Object System.Windows.CornerRadius(8)
+            $itemCard.Padding = New-Object System.Windows.Thickness(12, 8, 12, 8)
+            $itemCard.Margin = New-Object System.Windows.Thickness(0, 0, 0, 6)
+
+            $itemStack = New-Object System.Windows.Controls.StackPanel
+
+            $hSrc = New-Object System.Windows.Controls.TextBlock
+            $hSrc.Text = [string]$item.sourceText
+            $hSrc.Foreground = [System.Windows.Media.BrushConverter]::new().ConvertFromString("#9DAAC0")
+            $hSrc.FontFamily = New-Object System.Windows.Media.FontFamily("Malgun Gothic, Yu Gothic UI, Microsoft JhengHei UI")
+            $hSrc.FontSize = 13
+            $hSrc.TextWrapping = [System.Windows.TextWrapping]::Wrap
+
+            $hTrn = New-Object System.Windows.Controls.TextBlock
+            $hTrn.Text = [string]$item.translatedText
+            $hTrn.Foreground = [System.Windows.Media.BrushConverter]::new().ConvertFromString("#DCE5F2")
+            $hTrn.FontFamily = New-Object System.Windows.Media.FontFamily("Microsoft JhengHei UI")
+            $hTrn.FontSize = 16.5
+            $hTrn.TextWrapping = [System.Windows.TextWrapping]::Wrap
+
+            $itemStack.Children.Add($hSrc) | Out-Null
+            $itemStack.Children.Add($hTrn) | Out-Null
+            $itemCard.Child = $itemStack
+            $historyPanel.Children.Add($itemCard) | Out-Null
+        }
+    } else {
+        $dividerLine.Visibility = [System.Windows.Visibility]::Collapsed
+    }
+
+    # 2. 更新目前最新一句
+    $currentSrcText.Text = [string]$data.sourceText
+    $currentTrnText.Text = [string]$data.translatedText
+    $langCode = ([string]$data.sourceLang).ToUpper()
+    if ([string]::IsNullOrWhiteSpace($langCode)) { $langCode = "AUTO" }
+    $langBadgeText.Text = $langCode
+
+    if ($data.state -eq "loading") {
+        $liveIndicator.Background = [System.Windows.Media.BrushConverter]::new().ConvertFromString("#FBBF24")
+        $currentTrnText.Foreground = [System.Windows.Media.BrushConverter]::new().ConvertFromString("#FBBF24")
+        $statusLabel.Text = "⏳ 模型載入與暖機中 ($($data.sourceLang)) · 請稍候..."
+    } elseif ($data.state -eq "ready") {
+        $liveIndicator.Background = [System.Windows.Media.BrushConverter]::new().ConvertFromString("#34D399")
+        $currentTrnText.Foreground = [System.Windows.Media.BrushConverter]::new().ConvertFromString("#34D399")
+        $statusLabel.Text = "✓ 系統準備好了 ($($data.sourceLang)) · 偵測到語音將自動翻譯"
+    } elseif ($data.state -eq "interim") {
+        $liveIndicator.Background = [System.Windows.Media.BrushConverter]::new().ConvertFromString("#38BDF8")
+        $currentTrnText.Foreground = [System.Windows.Media.BrushConverter]::new().ConvertFromString("#7DD3FC")
+        $statusLabel.Text = "● 累積完整句中 ($($data.sourceLang)) · 可拖曳移動"
+    } else {
+        $liveIndicator.Background = [System.Windows.Media.BrushConverter]::new().ConvertFromString("#A7F3D0")
+        $currentTrnText.Foreground = [System.Windows.Media.BrushConverter]::new().ConvertFromString("#FFFFFF")
+        $engine = [string]$data.engine
+        $engineLabel = [string]$data.engineLabel
+        if (-not [string]::IsNullOrWhiteSpace($engineLabel)) {
+            $engTag = "☁ $engineLabel"
+            if ($engine -ne "cloud") {
+                $engTag = "💻 $engineLabel"
+            }
+        } elseif ($engine -eq "cloud") {
+            $engTag = "☁ 線上 AI"
+        } else {
+            $engTag = "💻 本機 Ollama"
+        }
+        $statusLabel.Text = "✓ 已定稿 · $engTag ($($data.sourceLang)) · 顯示最近 $($histList.Count + 1) 句"
+    }
+}
+$timer.Add_Tick($tickHandler)
+
+$window.Add_Closed({
+    $timer.Stop()
 })
 
 $timer.Start()
-try {
-    [void]$form.ShowDialog()
-} finally {
-    $timer.Stop()
-    if ($script:hotkeyRegistered) {
-        [void][OverlayNative]::UnregisterHotKey($form.Handle, $hotkeyId)
-        $script:hotkeyRegistered = $false
-    }
-    if ($script:messageFilterAdded) {
-        [System.Windows.Forms.Application]::RemoveMessageFilter($hotkeyFilter)
-        $script:messageFilterAdded = $false
-    }
-    $statusBadge.Font.Dispose()
-    $sourceLabel.Font.Dispose()
-    $translationLabel.Font.Dispose()
-    $form.Dispose()
-}
+$null = $window.ShowDialog()

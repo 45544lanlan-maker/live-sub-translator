@@ -15,29 +15,30 @@ obj/
 local.properties
 *.iml
 .idea/
-
 # VS Code & Editor
 .vscode/*
 !.vscode/settings.json
 !.vscode/tasks.json
 !.vscode/launch.json
 !.vscode/extensions.json
-
+# Python & Virtual Environment
+.venv/
+__pycache__/
+*.py[cod]
 # OS & Logs
 .DS_Store
 Thumbs.db
 *.log
 *.tmp
-
 # Secrets / Local Config
 .env
 *.env.local
 secrets.json
-
-# Project-specific runtime data
-windows-client/node_modules/
+# Runtime subtitle bridge
 windows-client/live-sub.json
 windows-client/live-sub.json.tmp
-core-pipeline/out/
-
-web-client/out/
+windows-client/node_modules/
+*.pyc
+logs/
+logs/app_config.json
+*.jsonl
