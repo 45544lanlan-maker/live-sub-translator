@@ -39,3 +39,5 @@ windows-client/node_modules/
 windows-client/live-sub.json
 windows-client/live-sub.json.tmp
 core-pipeline/out/
+
+web-client/out/

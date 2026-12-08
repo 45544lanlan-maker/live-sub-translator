@@ -30,8 +30,17 @@ powershell -ExecutionPolicy Bypass -File .\windows-client\overlay.ps1
 
 - **自動置頂**：啟動後顯示於螢幕下方，並保持在一般視窗上方。
 - **自由拖曳**：按住字幕視窗並拖曳即可調整顯示位置。
+- **滑鼠穿透**：按 `Ctrl + Alt + T` 切換穿透，按一次恢復拖曳操作。
 - **關閉視窗**：按 `Esc` 鍵，或於終端機按 `Ctrl + C`。
-- **即時連動模式**：當 `windows-client/live-sub.json` 存在時，視窗會讀取原文與譯文；若檔案不存在，則播放內建測試字幕循環。`interim` 草稿以淺藍色顯示，`final` 定稿以白色顯示。
+- **即時連動模式**：當 `windows-client/live-sub.json` 存在時，視窗會讀取原文與譯文；`interim` 草稿以淺藍色顯示，`final` 定稿以白色顯示，定稿約 5.5 秒後自動清除。
+- **Demo 預覽**：執行 `powershell -ExecutionPolicy Bypass -File .\windows-client\overlay.ps1 -Demo` 可在沒有字幕檔時播放測試字幕。
+- **進階參數**：可指定字幕檔、視窗寬度、透明度與定稿停留時間，例如：
+
+  ```powershell
+  powershell -ExecutionPolicy Bypass -File .\windows-client\overlay.ps1 -WidthRatio 0.60 -Opacity 0.92 -FinalDisplaySeconds 8
+  ```
+
+  支援的參數：`-SubtitlePath`（預設為 `windows-client/live-sub.json`）、`-WidthRatio`（螢幕寬度比例，`0.3` 至 `1.0`）、`-Opacity`（透明度，`0.3` 至 `1.0`）及 `-FinalDisplaySeconds`（定稿停留秒數）。
 
 ## 本機語音辨識與翻譯
 
@@ -85,5 +94,5 @@ Java 管線透過本機 sherpa-onnx Whisper-small INT8 模型辨識語音，再�
 - [x] 建立網頁版字幕疊加層與預覽模式（`shared-ui/`）
 - [x] 建立 Windows 原生置頂可拖曳字幕視窗（`windows-client/overlay.ps1`）
 - [ ] 建置 Java 即時字幕推送管線（`core-pipeline/`）
-- [ ] 加入全域快捷鍵切換滑鼠點擊穿透（Click-through）
+- [x] 加入全域快捷鍵切換滑鼠點擊穿透（Click-through）
 - [ ] 建置 Android 懸浮字幕視窗用戶端（`android-client/`）
