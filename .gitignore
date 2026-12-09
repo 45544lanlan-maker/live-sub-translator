@@ -1,44 +1,40 @@
-# Dependencies & Build Artifacts
-node_modules/
-dist/
-build/
-out/
-bin/
-obj/
-
-# Android / Java / Gradle
-*.class
-*.jar
-*.war
-*.ear
-.gradle/
-local.properties
-*.iml
-.idea/
-# VS Code & Editor
-.vscode/*
-!.vscode/settings.json
-!.vscode/tasks.json
-!.vscode/launch.json
-!.vscode/extensions.json
-# Python & Virtual Environment
+# Python 虛擬環境與快取
 .venv/
+venv/
 __pycache__/
 *.py[cod]
-# OS & Logs
-.DS_Store
-Thumbs.db
+*$py.class
+
+# 本機 Portable Git 與 Unsloth 編譯快取（不可推送至 GitHub）
+Git/
+unsloth_compiled_cache/
+
+# 模型權重、訓練輸出與語音資料集（體積過大，不可推送至 GitHub）
+models/
+outputs*/
+asr_dataset/
+*.gguf
+*.safetensors
+*.bin
+*.pt
+*.onnx
+*.zip
+
+# 執行期字幕暫存、日誌與詞庫快取
+logs/
 *.log
-*.tmp
-# Secrets / Local Config
-.env
-*.env.local
-secrets.json
-# Runtime subtitle bridge
 windows-client/live-sub.json
 windows-client/live-sub.json.tmp
-windows-client/node_modules/
-*.pyc
-logs/
-logs/app_config.json
-*.jsonl
+*glossary_cache*.json
+
+# 根目錄重複的 protocol.md（統一維護於 docs/protocol.md）
+/protocol.md
+
+# 環境變數與金鑰
+.env
+.env.*
+
+# 系統與編輯器暫存
+.DS_Store
+Thumbs.db
+.vscode/

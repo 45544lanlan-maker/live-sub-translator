@@ -50,7 +50,6 @@ $script:RuntimeLog  = Join-Path $workDir "logs\runtime.log"
             </Setter>
         </Style>
     </Window.Resources>
-
     <Border Background="#F4141822"
             BorderBrush="#3EFFFFFF"
             BorderThickness="1"
@@ -60,7 +59,6 @@ $script:RuntimeLog  = Join-Path $workDir "logs\runtime.log"
         <Border.Effect>
             <DropShadowEffect Color="#000000" BlurRadius="28" ShadowDepth="6" Opacity="0.72"/>
         </Border.Effect>
-
         <StackPanel>
             <!-- 頂部標題列與運行狀態燈號 -->
             <Grid Margin="0,0,0,16">
@@ -91,7 +89,6 @@ $script:RuntimeLog  = Join-Path $workDir "logs\runtime.log"
                                FontSize="12.5"
                                Margin="0,4,0,0"/>
                 </StackPanel>
-
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top">
                     <Button x:Name="MinBtn"
                             Content="—"
@@ -125,7 +122,6 @@ $script:RuntimeLog  = Join-Path $workDir "logs\runtime.log"
                     <TextBlock Text="KO" Foreground="#38BDF8" FontWeight="Bold" FontSize="13" HorizontalAlignment="Right" VerticalAlignment="Center"/>
                 </Grid>
             </RadioButton>
-
             <RadioButton x:Name="OptJa" Style="{StaticResource LangCardStyle}" Tag="ja">
                 <Grid>
                     <StackPanel>
@@ -135,7 +131,6 @@ $script:RuntimeLog  = Join-Path $workDir "logs\runtime.log"
                     <TextBlock Text="JA" Foreground="#F472B6" FontWeight="Bold" FontSize="13" HorizontalAlignment="Right" VerticalAlignment="Center"/>
                 </Grid>
             </RadioButton>
-
             <RadioButton x:Name="OptEn" Style="{StaticResource LangCardStyle}" Tag="en">
                 <Grid>
                     <StackPanel>
@@ -145,7 +140,6 @@ $script:RuntimeLog  = Join-Path $workDir "logs\runtime.log"
                     <TextBlock Text="EN" Foreground="#34D399" FontWeight="Bold" FontSize="13" HorizontalAlignment="Right" VerticalAlignment="Center"/>
                 </Grid>
             </RadioButton>
-
             <RadioButton x:Name="OptAuto" Style="{StaticResource LangCardStyle}" Tag="">
                 <Grid>
                     <StackPanel>
@@ -156,23 +150,23 @@ $script:RuntimeLog  = Join-Path $workDir "logs\runtime.log"
                 </Grid>
             </RadioButton>
 
-            <!-- 模型與直播主設定區 -->
-            <Border Background="#151A25" BorderBrush="#30394B" BorderThickness="1" CornerRadius="12" Padding="14,12" Margin="0,4,0,18">
+            <!-- 本機模型與直播主設定區 -->
+            <Border Background="#151A25" BorderBrush="#30394B" BorderThickness="1" CornerRadius="12" Padding="14,12" Margin="0,4,0,12">
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="155"/>
                         <ColumnDefinition Width="12"/>
                         <ColumnDefinition Width="*"/>
                     </Grid.ColumnDefinitions>
-
                     <StackPanel Grid.Column="0">
-                        <TextBlock Text="翻譯引擎" Foreground="#A8B5C8" FontFamily="Microsoft JhengHei UI" FontSize="11.5" FontWeight="SemiBold" Margin="0,0,0,5"/>
+                        <TextBlock Text="本機翻譯引擎" Foreground="#A8B5C8" FontFamily="Microsoft JhengHei UI" FontSize="11.5" FontWeight="SemiBold" Margin="0,0,0,5"/>
                         <ComboBox x:Name="ModelBox" SelectedIndex="0" Height="28" FontFamily="Microsoft JhengHei UI" FontSize="12">
                             <ComboBoxItem Content="qwen2.5:7b (推薦)" Tag="qwen2.5:7b"/>
+                            <ComboBoxItem Content="translategemma:4b (Google本地翻譯)" Tag="translategemma:4b"/>
+                            <ComboBoxItem Content="qwen2.5-sub-tw:3b (微調專屬)" Tag="qwen2.5-sub-tw:3b"/>
                             <ComboBoxItem Content="qwen2.5:3b (極速)" Tag="qwen2.5:3b"/>
                         </ComboBox>
                     </StackPanel>
-
                     <StackPanel Grid.Column="2">
                         <TextBlock Text="直播主 / 團體（自動載入專屬詞庫）" Foreground="#A8B5C8" FontFamily="Microsoft JhengHei UI" FontSize="11.5" FontWeight="SemiBold" Margin="0,0,0,5"/>
                         <Grid>
@@ -207,8 +201,8 @@ $script:RuntimeLog  = Join-Path $workDir "logs\runtime.log"
                 </Grid>
             </Border>
 
-                        <!-- 線上 AI 混合增強設定列 -->
-            <Border Background="#151A25" BorderBrush="#30394B" BorderThickness="1" CornerRadius="12" Padding="14,11" Margin="0,-6,0,16">
+            <!-- 線上 AI 混合增強設定列 -->
+            <Border Background="#151A25" BorderBrush="#30394B" BorderThickness="1" CornerRadius="12" Padding="14,11" Margin="0,0,0,16">
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="195"/>
@@ -218,9 +212,9 @@ $script:RuntimeLog  = Join-Path $workDir "logs\runtime.log"
                     <StackPanel Grid.Column="0">
                         <TextBlock Text="雲端精修引擎" Foreground="#A8B5C8" FontFamily="Microsoft JhengHei UI" FontSize="11.5" FontWeight="SemiBold" Margin="0,0,0,5"/>
                         <ComboBox x:Name="CloudModelBox" SelectedIndex="0" IsEnabled="True" Height="28" FontFamily="Microsoft JhengHei UI" FontSize="12">
-                            <ComboBoxItem Content="Google Gemini (gemini-3-flash-preview)" Tag="gemini-3-flash-preview"/>
-                            <ComboBoxItem Content="Groq Llama 3.3 70B" Tag="llama-3.3-70b-versatile"/>
                             <ComboBoxItem Content="GitHub Models (GPT-4o mini)" Tag="gpt-4o-mini"/>
+                            <ComboBoxItem Content="Google Gemini (gemini-2.0-flash)" Tag="gemini-2.0-flash"/>
+                            <ComboBoxItem Content="Groq Llama 3.3 70B" Tag="llama-3.3-70b-versatile"/>
                             <ComboBoxItem Content="OpenRouter (Free)" Tag="google/gemini-2.0-flash-exp:free"/>
                         </ComboBox>
                     </StackPanel>
@@ -235,10 +229,11 @@ $script:RuntimeLog  = Join-Path $workDir "logs\runtime.log"
                                      CaretBrush="#38BDF8"
                                      FontFamily="Consolas"
                                      FontSize="12"
-                                     ToolTip="支援 Google Gemini (AQ....)、Groq (gsk_...)、GitHub (github_pat_...) 或 OpenRouter 金鑰"/>
+                                     ToolTip="填入免費 API Key（如 GitHub github_pat_... / Groq / OpenRouter）走雲端定稿，留空則使用純本機 Ollama"/>
                     </StackPanel>
                 </Grid>
             </Border>
+
             <!-- 底部操作工具列與啟停主按鈕 -->
             <Grid>
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
@@ -253,7 +248,6 @@ $script:RuntimeLog  = Join-Path $workDir "logs\runtime.log"
                             FontFamily="Microsoft JhengHei UI"
                             FontSize="11.5"
                             Cursor="Hand"/>
-
                     <Button x:Name="GlossaryBtn"
                             Content="自訂詞庫"
                             Padding="9,8"
@@ -265,7 +259,6 @@ $script:RuntimeLog  = Join-Path $workDir "logs\runtime.log"
                             FontFamily="Microsoft JhengHei UI"
                             FontSize="11.5"
                             Cursor="Hand"/>
-
                     <Button x:Name="RuntimeLogBtn"
                             Content="運行日誌"
                             Padding="9,8"
@@ -278,7 +271,6 @@ $script:RuntimeLog  = Join-Path $workDir "logs\runtime.log"
                             FontSize="11.5"
                             Cursor="Hand"
                             ToolTip="檢視背景語音辨識與翻譯日誌"/>
-
                     <Button x:Name="ClearLogsBtn"
                             Content="清空逐字稿"
                             Padding="9,8"
@@ -290,7 +282,6 @@ $script:RuntimeLog  = Join-Path $workDir "logs\runtime.log"
                             FontSize="11.5"
                             Cursor="Hand"/>
                 </StackPanel>
-
                 <Button x:Name="ToggleBtn"
                         Content="▶ 啟動即時翻譯"
                         HorizontalAlignment="Right"

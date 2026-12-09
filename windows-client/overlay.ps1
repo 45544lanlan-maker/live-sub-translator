@@ -10,25 +10,31 @@ Add-Type -AssemblyName WindowsBase
 [xml]$xaml = @"
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
         Title="Live Bilingual Subtitles"
         Width="1120"
-        SizeToContent="Height"
+        Height="360"
+        MinWidth="640"
+        MinHeight="180"
         WindowStyle="None"
         AllowsTransparency="True"
         Background="Transparent"
         Topmost="True"
         ShowInTaskbar="True"
-        ResizeMode="NoResize">
+        ResizeMode="CanResize">
+    <shell:WindowChrome.WindowChrome>
+        <shell:WindowChrome CaptionHeight="0"
+                            ResizeBorderThickness="10"
+                            GlassFrameThickness="0"
+                            CornerRadius="0"/>
+    </shell:WindowChrome.WindowChrome>
     <Border x:Name="RootBorder"
-            Background="#F0141822"
-            BorderBrush="#667DA6FF"
+            Background="#CC101827"
+            BorderBrush="#38FFFFFF"
             BorderThickness="1"
             CornerRadius="16"
             Padding="24,16,24,18"
             Margin="8">
-        <Border.Effect>
-            <DropShadowEffect Color="#000000" BlurRadius="22" ShadowDepth="5" Opacity="0.68"/>
-        </Border.Effect>
         <Grid>
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>
@@ -37,7 +43,7 @@ Add-Type -AssemblyName WindowsBase
             </Grid.RowDefinitions>
 
             <!-- 頂部狀態與關閉列（可拖曳移動整個字幕視窗） -->
-            <Grid Grid.Row="0" Margin="0,0,0,10">
+            <Grid x:Name="DragArea" Grid.Row="0" Margin="0,0,0,10">
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                     <Border x:Name="LiveIndicator"
                             Width="8" Height="8"
@@ -52,9 +58,8 @@ Add-Type -AssemblyName WindowsBase
                                FontSize="11.5"
                                VerticalAlignment="Center"/>
                     <Border x:Name="LangBadge"
-                            Background="#1E293B"
-                            BorderBrush="#334155"
-                            BorderThickness="1"
+                            Background="Transparent"
+                            BorderThickness="0"
                             CornerRadius="6"
                             Padding="7,2"
                             Margin="10,0,0,0">
@@ -84,16 +89,15 @@ Add-Type -AssemblyName WindowsBase
             <Border x:Name="DividerLine"
                     Grid.Row="1"
                     Height="1"
-                    Background="#24FFFFFF"
+                    Background="Transparent"
                     VerticalAlignment="Bottom"
                     Margin="0,6,0,6"
                     Visibility="Collapsed"/>
 
             <!-- 目前最新一句（原文 + 繁中翻譯） -->
             <Border Grid.Row="2"
-                    Background="#18212D"
-                    BorderBrush="#4A6680"
-                    BorderThickness="1"
+                    Background="Transparent"
+                    BorderThickness="0"
                     CornerRadius="10"
                     Padding="14,10,14,12"
                     Margin="0,2,0,0">
@@ -111,7 +115,7 @@ Add-Type -AssemblyName WindowsBase
                                FontSize="15"
                                TextWrapping="Wrap"
                                Margin="0,0,0,8"/>
-                    <Border Height="1" Background="#2C3A4A" Margin="0,0,0,7"/>
+                    <Border Height="1" Background="Transparent" Margin="0,0,0,7"/>
                     <TextBlock Text="繁體中文譯文"
                                Foreground="#A7F3D0"
                                FontFamily="Microsoft JhengHei UI"
@@ -127,6 +131,27 @@ Add-Type -AssemblyName WindowsBase
                                TextWrapping="Wrap"/>
                 </StackPanel>
             </Border>
+
+            <!-- 右下角可見縮放把手；邊框其他位置也可直接縮放 -->
+            <Thumb x:Name="ResizeGrip"
+                   Grid.RowSpan="3"
+                   HorizontalAlignment="Right"
+                   VerticalAlignment="Bottom"
+                   Width="22"
+                   Height="22"
+                   Margin="0,0,-10,-10"
+                   Cursor="SizeNWSE"
+                   Opacity="0.72">
+                <Thumb.Template>
+                    <ControlTemplate>
+                        <TextBlock Text="◢"
+                                   Foreground="#C4D3E8"
+                                   FontSize="14"
+                                   HorizontalAlignment="Right"
+                                   VerticalAlignment="Bottom"/>
+                    </ControlTemplate>
+                </Thumb.Template>
+            </Thumb>
         </Grid>
     </Border>
 </Window>
@@ -139,6 +164,9 @@ $statusLabel    = $window.FindName("StatusLabel")
 $liveIndicator  = $window.FindName("LiveIndicator")
 $langBadgeText  = $window.FindName("LangBadgeText")
 $closeBtn       = $window.FindName("CloseBtn")
+$dragArea       = $window.FindName("DragArea")
+$rootBorder     = $window.FindName("RootBorder")
+$resizeGrip     = $window.FindName("ResizeGrip")
 $historyPanel   = $window.FindName("HistoryPanel")
 $dividerLine    = $window.FindName("DividerLine")
 $currentSrcText = $window.FindName("CurrentSrcText")
@@ -149,15 +177,66 @@ $window.Left = [Math]::Max($workArea.Left + 10, ($workArea.Width - $window.Width
 $script:BottomAnchor = $workArea.Bottom - 26
 $script:IsDragging = $false
 
+$normalBackground = [System.Windows.Media.SolidColorBrush]::new([System.Windows.Media.Color]::FromArgb(204, 16, 24, 39))
+$hoverBackground = [System.Windows.Media.SolidColorBrush]::new([System.Windows.Media.Color]::FromArgb(224, 23, 32, 51))
+$normalBorder = [System.Windows.Media.SolidColorBrush]::new([System.Windows.Media.Color]::FromArgb(56, 255, 255, 255))
+$hoverBorder = [System.Windows.Media.SolidColorBrush]::new([System.Windows.Media.Color]::FromArgb(112, 125, 211, 252))
+$normalBackground.Freeze()
+$hoverBackground.Freeze()
+$normalBorder.Freeze()
+$hoverBorder.Freeze()
+
+$rootBorder.Background = $normalBackground
+$rootBorder.BorderBrush = $normalBorder
+
+$rootBorder.Add_MouseEnter({
+    $rootBorder.Background = $hoverBackground
+    $rootBorder.BorderBrush = $hoverBorder
+    $closeBtn.Opacity = 1
+    $resizeGrip.Opacity = 1
+})
+
+$rootBorder.Add_MouseLeave({
+    $rootBorder.Background = $normalBackground
+    $rootBorder.BorderBrush = $normalBorder
+    $closeBtn.Opacity = 0.72
+    $resizeGrip.Opacity = 0.72
+})
+
+$closeBtn.Opacity = 0.72
+$closeBtn.Add_MouseEnter({
+    $closeBtn.Foreground = [System.Windows.Media.BrushConverter]::new().ConvertFromString("#FFFFFF")
+})
+$closeBtn.Add_MouseLeave({
+    $closeBtn.Foreground = [System.Windows.Media.BrushConverter]::new().ConvertFromString("#94A3B8")
+})
+
+$resizeGrip.Add_DragDelta({
+    param($sender, $e)
+    $window.Width = [Math]::Max($window.MinWidth, [Math]::Min($workArea.Width, $window.Width + $e.HorizontalChange))
+    $window.Height = [Math]::Max($window.MinHeight, [Math]::Min($workArea.Height, $window.Height + $e.VerticalChange))
+    $script:BottomAnchor = $window.Top + $window.ActualHeight
+})
+
 $window.Add_SizeChanged({
     if (-not $script:IsDragging -and $window.ActualHeight -gt 0) {
         $window.Top = [Math]::Max($workArea.Top + 10, $script:BottomAnchor - $window.ActualHeight)
     }
 })
 
-$window.Add_MouseLeftButtonDown({
+$rootBorder.Add_MouseLeftButtonDown({
     param($sender, $e)
     if ($e.ButtonState -eq [System.Windows.Input.MouseButtonState]::Pressed) {
+        $source = $e.OriginalSource
+        while ($null -ne $source) {
+            if ($source -is [System.Windows.Controls.Button] -or
+                $source -is [System.Windows.Controls.Primitives.Thumb]) {
+                return
+            }
+            if ($source -eq $rootBorder) { break }
+            $source = [System.Windows.Media.VisualTreeHelper]::GetParent($source)
+        }
+
         $script:IsDragging = $true
         try {
             $window.DragMove()
@@ -231,9 +310,8 @@ $tickHandler = {
         $dividerLine.Visibility = [System.Windows.Visibility]::Visible
         foreach ($item in $histList) {
             $itemCard = New-Object System.Windows.Controls.Border
-            $itemCard.Background = [System.Windows.Media.BrushConverter]::new().ConvertFromString("#171F2A")
-            $itemCard.BorderBrush = [System.Windows.Media.BrushConverter]::new().ConvertFromString("#263244")
-            $itemCard.BorderThickness = New-Object System.Windows.Thickness(1)
+            $itemCard.Background = [System.Windows.Media.BrushConverter]::new().ConvertFromString("#00000000")
+            $itemCard.BorderThickness = New-Object System.Windows.Thickness(0)
             $itemCard.CornerRadius = New-Object System.Windows.CornerRadius(8)
             $itemCard.Padding = New-Object System.Windows.Thickness(12, 8, 12, 8)
             $itemCard.Margin = New-Object System.Windows.Thickness(0, 0, 0, 6)
