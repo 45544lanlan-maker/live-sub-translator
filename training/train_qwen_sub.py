@@ -9,8 +9,9 @@ from transformers import TrainingArguments
 
 MODEL_NAME = "unsloth/Qwen2.5-3B-Instruct-bnb-4bit"
 MAX_SEQ_LENGTH = 512
-RAW_DATA_PATH = Path(r"C:\live-sub-translator\raw_pairs.jsonl")
-ADAPTER_DIR = Path(r"C:\live-sub-translator\models\sub_lora_adapter")
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+RAW_DATA_PATH = Path(__file__).resolve().parent / "raw_pairs.jsonl"
+ADAPTER_DIR = PROJECT_ROOT / "models" / "sub_lora_adapter"
 
 
 def load_or_create_dataset(raw_path: Path, tokenizer) -> Dataset:

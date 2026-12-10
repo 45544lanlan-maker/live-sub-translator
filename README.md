@@ -6,11 +6,18 @@
 
 ```text
 live-sub-translator/
-├── start_python.ps1                # 啟動字幕視窗與 Python 翻譯管線
+├── LiveSubTranslator.exe           # 桌面 GUI 快速啟動程式
+├── launch_translator.ps1           # WPF 主控台介面（語言、模型、效能模式設定）
+├── start_python.ps1                # 命令列啟動字幕視窗與 Python 翻譯管線
 ├── python-pipeline/
-│   └── live_translator.py          # 音訊擷取、Whisper 辨識與 Ollama 串流翻譯
+│   └── live_translator.py          # 音訊擷取、Whisper 辨識與 Ollama/雲端翻譯
 ├── windows-client/
-│   └── overlay.ps1                 # WPF 置頂透明字幕視窗
+│   └── overlay.ps1                 # WPF 置頂透明雙語字幕視窗
+├── training/
+│   ├── train_whisper_youtube.py    # YouTube 語音+字幕微調 Whisper 並匯出 CT2
+│   ├── train_qwen_sub.py           # Qwen 翻譯模型 QLoRA 微調腳本
+│   └── raw_pairs.jsonl             # 翻譯微調範例語料
+├── models/                         # 本機微調後的 Whisper / LoRA 模型權重
 └── docs/
     └── protocol.md                 # 字幕 JSON 通訊協定
 ```
@@ -39,22 +46,25 @@ ollama pull qwen2.5:7b      # 想更快可改用 qwen2.5:3b，並以 -LlmModel q
 
 ## 啟動
 
-```powershell
-powershell -ExecutionPolicy Bypass -File .\start_python.ps1
-```
-
-啟動器會檢查 Ollama、開啟字幕視窗，然後啟動 Python 管線。預設使用 Faster-Whisper `large-v3-turbo` 模型及 Ollama `qwen2.5:7b`；Whisper 會依序嘗試 CUDA FP16、CUDA INT8-FP16，最後使用 CPU INT8。按 `Ctrl+C` 停止管線，啟動器會關閉字幕視窗並清理執行期字幕檔。
-
-可指定來源語言、辨識模型與 Ollama 模型：
+直接雙擊 `LiveSubTranslator.exe` 或在終端機執行：
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\start_python.ps1 -Lang ja -AsrModel large-v3-turbo -LlmModel qwen2.5:3b -Prompt "Python, Ollama, Whisper, WebGPU"
+powershell -ExecutionPolicy Bypass -File .\launch_translator.ps1
 ```
 
-啟動器另提供調校參數：`-AsrBeam`（定稿辨識 beam，預設 3，越小越快）、`-InterimInterval`（預覽翻譯最短間隔秒數，預設 0.6，`0` 為關閉）、`-NoRefine`（停用回頭校準）、`-RefreshGlossary`（強制重抓 `-Subject` 詞庫）、`-OllamaUrl`。
-GPU 吃緊時的最快組合：`-LlmModel qwen2.5:3b -AsrBeam 1 -InterimInterval 0 -NoRefine`。
+命令列快速啟動（預設自動載入本機微調模型 `models\whisper-large-v3-turbo-ko-ct2` 與 Ollama `qwen2.5:7b`）：
 
-省略 `-Lang` 時會自動偵測來源語言。`-Prompt` 會將專有名詞提示傳給 Whisper，協助辨識專有名詞；翻譯提示也會要求保留常見英文縮寫、品牌、軟體工具及遊戲術語。也可以設定 `OLLAMA_API_URL`（預設 `http://127.0.0.1:11434`）。管線支援 `large-v3-turbo`、`large-v3`、`medium` 與 `small` Whisper 模型。
+```powershell
+powershell -ExecutionPolicy Bypass -File .\start_python.ps1 -Lang ko -Subject "NMIXX"
+```
+
+啟動器會開啟主控台或懸浮雙語字幕視窗，並並行暖機 Faster-Whisper（預設優先使用 `CUDA int8_float16` 以在 8GB 顯卡上兼顧高速與低顯存佔用，失敗時自動降級 `CUDA float16` / `CPU int8`）與 Ollama。若指定的 Ollama 模型尚未安裝，會自動切換至本機已安裝的最佳可用模型。
+
+主要參數與功能：
+- **效能模式**：主控台提供「平衡高速（`beam=2`）」、「極速省資源（`beam=1`、關閉預覽與校準）」與「高精準精修（`beam=3`）」。
+- **直播主／團體專屬詞庫**：於主控台輸入名稱並點選 `🌐 抓取關鍵字`（或命令列 `-Subject`），系統會並行抓取 Wikipedia / Wikidata / 網頁並由 Ollama 萃取關鍵字與背景簡介，同時強化 Whisper 辨識與 Ollama 翻譯；支援 `📋 詞庫` 介面手動編修。
+- **視窗與字幕縮放**：主控台與懸浮字幕視窗皆可自由拖曳四邊／四角縮放；字幕字體支援 `16~56pt` 即時等比例調整（含目前句與歷史句），支援 `Ctrl + 滾輪`、`Ctrl + + / - / 0` 與自動記憶位置尺寸。
+- **資安與隱私保護**：線上 AI API Key 透過 Windows DPAPI 綁定本機帳戶加密儲存，僅以子程序環境變數傳遞；強制驗證 Ollama 本機 Loopback 與雲端 HTTPS 防護 SSRF；支援 `🔒 隱私無痕模式`（`--no-save-transcript`）不留存逐字稿至硬碟，並自動以 Windows ACL 鎖定敏感設定與日誌。
 
 啟動後每 5 秒會輸出音訊 RMS 平均值、峰值及 `0.003` 語音門檻。若峰值持續低於門檻，表示目前輸入裝置沒有收到足夠音量；請確認播放音訊已路由至 CABLE Input，並查看啟動時列出的輸入裝置。Whisper 載入失敗與音訊串流錯誤也會直接顯示。
 

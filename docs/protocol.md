@@ -41,6 +41,7 @@ Python 翻譯管線將辨識與翻譯結果寫入本機 JSON 檔案，Windows �
 | `history` | array | 最近幾句已定稿的 `segmentId`、`sourceText`、`translatedText`，供視窗顯示上文。 |
 | `engine` | string | 僅 `final` 封包：`"local"` 或 `"cloud"`，表示譯文來源。 |
 | `engineLabel` | string | 僅 `final` 封包：給人看的引擎說明。 |
+| `latencyMs` | number | 僅 `final` 封包（選用）：本句翻譯耗時（毫秒）。 |
 | `timestamp` | number | Unix 毫秒時間戳。 |
 
 辨識完成後，管線先寫入 `state: "interim"` 的封包；Ollama 串流翻譯期間會持續更新同一語句的譯文，完成後以 `state: "final"` 寫入定稿。

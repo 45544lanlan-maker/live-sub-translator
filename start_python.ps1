@@ -1,15 +1,17 @@
 ﻿param(
     [string]$Lang = "",
-    [string]$AsrModel = "medium",
-    [string]$LlmModel = "translategemma:4b",
+    [string]$AsrModel = $(if (Test-Path -LiteralPath "$PSScriptRoot\models\whisper-large-v3-turbo-ko-ct2\model.bin") { "models\whisper-large-v3-turbo-ko-ct2" } else { "large-v3-turbo" }),
+    [string]$LlmModel = "qwen2.5:7b",
     [string]$Prompt = "",
     [string]$Subject = "",
     [string]$OllamaUrl = $(if ($env:OLLAMA_API_URL) { $env:OLLAMA_API_URL } else { "http://127.0.0.1:11434" }),
-    [int]$AsrBeam = 1,
-    [double]$InterimInterval = 0,
-    [double]$VadThreshold = 0.01,
+    [int]$AsrBeam = 2,
+    [double]$InterimInterval = 0.5,
+    [double]$VadThreshold = 0.008,
     [switch]$NoRefine,
-    [switch]$RefreshGlossary
+    [switch]$RefreshGlossary,
+    [switch]$NoSaveTranscript,
+    [switch]$AllowRemoteOllama
 )
 
 $ErrorActionPreference = "Stop"
@@ -17,6 +19,13 @@ $ProjectRoot = $PSScriptRoot
 Set-Location $ProjectRoot
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $env:PYTHONIOENCODING = "utf-8"
+
+# 驗證 Ollama 位址（預設僅允許本機 Loopback，防止 SSRF 或音訊文字外流）
+$ollamaUri = [System.Uri]$OllamaUrl
+$isLoopback = $ollamaUri.IsLoopback -or $ollamaUri.Host -in @("localhost", "127.0.0.1", "::1")
+if (-not $isLoopback -and (-not $AllowRemoteOllama -or $ollamaUri.Scheme -ne "https")) {
+    throw "資安阻擋：非本機 Ollama 僅接受 HTTPS 且須明確指定 -AllowRemoteOllama。"
+}
 
 $pyExe = Join-Path $ProjectRoot ".venv\Scripts\python.exe"
 if (-not (Test-Path $pyExe)) {
@@ -58,6 +67,8 @@ try {
     if (-not [string]::IsNullOrWhiteSpace($Prompt)) { $pyArgs += @("--prompt", $Prompt) }
     if ($NoRefine) { $pyArgs += "--no-refine" }
     if ($RefreshGlossary) { $pyArgs += "--refresh-glossary" }
+    if ($NoSaveTranscript) { $pyArgs += "--no-save-transcript" }
+    if ($AllowRemoteOllama) { $pyArgs += "--allow-remote-ollama" }
     & $pyExe @pyArgs
 } finally {
     if ($null -ne $overlayProc -and -not $overlayProc.HasExited) {

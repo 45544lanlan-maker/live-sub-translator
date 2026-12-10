@@ -1,48 +1,155 @@
 ﻿Add-Type -AssemblyName PresentationFramework
 Add-Type -AssemblyName PresentationCore
 Add-Type -AssemblyName WindowsBase
+Add-Type -AssemblyName System.Security
 
 $workDir = "C:\live-sub-translator"
 Set-Location $workDir
 
 $script:PythonProc  = $null
 $script:OverlayProc = $null
+$script:EventSubs   = @()
 $script:RuntimeLog  = Join-Path $workDir "logs\runtime.log"
 
 [xml]$xaml = @"
 <Window Icon="C:\live-sub-translator\app.ico" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
         Title="即時雙語字幕系統"
-        Width="640"
-        SizeToContent="Height"
+        Width="710"
+        Height="720"
+        MinWidth="600"
+        MinHeight="500"
         WindowStartupLocation="CenterScreen"
         WindowStyle="None"
         AllowsTransparency="True"
         Background="Transparent"
-        ResizeMode="NoResize">
+        ResizeMode="CanResize">
+    <shell:WindowChrome.WindowChrome>
+        <shell:WindowChrome CaptionHeight="0"
+                            ResizeBorderThickness="9"
+                            GlassFrameThickness="0"
+                            CornerRadius="0"/>
+    </shell:WindowChrome.WindowChrome>
     <Window.Resources>
-        <Style x:Key="LangCardStyle" TargetType="RadioButton">
+        <Style x:Key="WinCtrlBtn" TargetType="Button">
+            <Setter Property="Width" Value="30"/>
+            <Setter Property="Height" Value="30"/>
+            <Setter Property="Background" Value="#20FFFFFF"/>
+            <Setter Property="Foreground" Value="#CBD5E1"/>
+            <Setter Property="BorderBrush" Value="#26FFFFFF"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="8">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#3E38BDF8"/>
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="#9938BDF8"/>
+                                <Setter Property="Foreground" Value="#FFFFFF"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="ToolPillBtn" TargetType="Button">
+            <Setter Property="Padding" Value="11,8"/>
+            <Setter Property="Margin" Value="0,0,6,0"/>
+            <Setter Property="Background" Value="#1B2338"/>
+            <Setter Property="Foreground" Value="#CBD5E1"/>
+            <Setter Property="BorderBrush" Value="#32415E"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="FontFamily" Value="Microsoft JhengHei UI"/>
+            <Setter Property="FontSize" Value="11.5"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="9"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#253352"/>
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="#60A5FA"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="PrimaryCtaBtn" TargetType="Button">
+            <Setter Property="Padding" Value="22,10"/>
+            <Setter Property="Foreground" Value="#FFFFFF"/>
+            <Setter Property="FontFamily" Value="Microsoft JhengHei UI"/>
+            <Setter Property="FontSize" Value="13.5"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd"
+                                Background="{TemplateBinding Background}"
+                                CornerRadius="11"
+                                Padding="{TemplateBinding Padding}">
+                            <Border.Effect>
+                                <DropShadowEffect Color="#0EA5E9" BlurRadius="16" ShadowDepth="0" Opacity="0.45"/>
+                            </Border.Effect>
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.92"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.82"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- 語言卡片：透過 TagAccent 或各自 Style 展現活力發光色 -->
+        <Style x:Key="LangCardBase" TargetType="RadioButton">
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Margin" Value="0,0,0,8"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="RadioButton">
                         <Border x:Name="CardBorder"
-                                Background="#171C27"
-                                BorderBrush="#2A3344"
-                                BorderThickness="1"
-                                CornerRadius="12"
-                                Padding="15,11">
+                                Background="#192036"
+                                BorderBrush="#2C3957"
+                                BorderThickness="1.2"
+                                CornerRadius="13"
+                                Padding="14,11">
                             <ContentPresenter/>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="CardBorder" Property="Background" Value="#202839"/>
-                                <Setter TargetName="CardBorder" Property="BorderBrush" Value="#52617A"/>
+                                <Setter TargetName="CardBorder" Property="Background" Value="#222C4A"/>
+                                <Setter TargetName="CardBorder" Property="BorderBrush" Value="#64748B"/>
                             </Trigger>
                             <Trigger Property="IsChecked" Value="True">
-                                <Setter TargetName="CardBorder" Property="Background" Value="#142A3E"/>
-                                <Setter TargetName="CardBorder" Property="BorderBrush" Value="#38BDF8"/>
+                                <Setter TargetName="CardBorder" Property="Background" Value="{Binding Background, RelativeSource={RelativeSource TemplatedParent}}"/>
+                                <Setter TargetName="CardBorder" Property="BorderBrush" Value="{Binding BorderBrush, RelativeSource={RelativeSource TemplatedParent}}"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -50,251 +157,447 @@ $script:RuntimeLog  = Join-Path $workDir "logs\runtime.log"
             </Setter>
         </Style>
     </Window.Resources>
-    <Border Background="#F4141822"
-            BorderBrush="#3EFFFFFF"
-            BorderThickness="1"
-            CornerRadius="18"
-            Padding="26,22,26,24"
-            Margin="10">
+
+    <Border CornerRadius="20"
+            BorderBrush="#42FFFFFF"
+            BorderThickness="1.2"
+            Margin="12"
+            ClipToBounds="True">
+        <Border.Background>
+            <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                <GradientStop Color="#F80F1529" Offset="0.0"/>
+                <GradientStop Color="#F8151B36" Offset="0.55"/>
+                <GradientStop Color="#F81A1838" Offset="1.0"/>
+            </LinearGradientBrush>
+        </Border.Background>
         <Border.Effect>
-            <DropShadowEffect Color="#000000" BlurRadius="28" ShadowDepth="6" Opacity="0.72"/>
+            <DropShadowEffect Color="#000000" BlurRadius="30" ShadowDepth="7" Opacity="0.76"/>
         </Border.Effect>
-        <StackPanel>
-            <!-- 頂部標題列與運行狀態燈號 -->
-            <Grid Margin="0,0,0,16">
-                <StackPanel>
-                    <StackPanel Orientation="Horizontal">
-                        <TextBlock Text="即時雙語字幕應用程式"
-                                   Foreground="#F8FAFC"
-                                   FontFamily="Microsoft JhengHei UI"
-                                   FontSize="19"
-                                   FontWeight="Bold"/>
-                        <Border x:Name="StatusBadge"
-                                Background="#1E293B"
-                                CornerRadius="6"
-                                Padding="8,2"
-                                Margin="10,2,0,0"
-                                VerticalAlignment="Center">
-                            <TextBlock x:Name="StatusBadgeText"
-                                       Text="待機中"
-                                       Foreground="#94A3B8"
-                                       FontFamily="Microsoft JhengHei UI"
-                                       FontSize="11"
-                                       FontWeight="Bold"/>
-                        </Border>
-                    </StackPanel>
-                    <TextBlock Text="選擇來源語言，配置完成後即可開始即時翻譯"
-                               Foreground="#A0AEC1"
-                               FontFamily="Microsoft JhengHei UI"
-                               FontSize="12.5"
-                               Margin="0,4,0,0"/>
-                </StackPanel>
-                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top">
-                    <Button x:Name="MinBtn"
-                            Content="—"
-                            Width="28" Height="28"
-                            Margin="0,0,6,0"
-                            Background="#1E293B"
-                            BorderThickness="0"
-                            Foreground="#CBD5E1"
-                            FontSize="12"
-                            Cursor="Hand"
-                            ToolTip="最小化視窗"/>
-                    <Button x:Name="CloseBtn"
-                            Content="✕"
-                            Width="28" Height="28"
-                            Background="#1E293B"
-                            BorderThickness="0"
-                            Foreground="#CBD5E1"
-                            FontSize="13"
-                            Cursor="Hand"
-                            ToolTip="關閉應用程式並停止翻譯"/>
-                </StackPanel>
-            </Grid>
 
-            <!-- 語言選擇卡片區 -->
-            <RadioButton x:Name="OptKo" Style="{StaticResource LangCardStyle}" IsChecked="True" Tag="ko">
-                <Grid>
-                    <StackPanel>
-                        <TextBlock Text="[1] 韓文模式 (ko)" Foreground="#F8FAFC" FontFamily="Microsoft JhengHei UI" FontSize="14.5" FontWeight="Bold"/>
-                        <TextBlock Text="韓綜、實況、Vlog 專用 · 啟用韓文主語還原與語氣詞調校" Foreground="#94A3B8" FontFamily="Microsoft JhengHei UI" FontSize="11.5" Margin="0,2,0,0"/>
-                    </StackPanel>
-                    <TextBlock Text="KO" Foreground="#38BDF8" FontWeight="Bold" FontSize="13" HorizontalAlignment="Right" VerticalAlignment="Center"/>
-                </Grid>
-            </RadioButton>
-            <RadioButton x:Name="OptJa" Style="{StaticResource LangCardStyle}" Tag="ja">
-                <Grid>
-                    <StackPanel>
-                        <TextBlock Text="[2] 日文模式 (ja)" Foreground="#F8FAFC" FontFamily="Microsoft JhengHei UI" FontSize="14.5" FontWeight="Bold"/>
-                        <TextBlock Text="動畫、VTuber 直播、日劇 · 啟用日文語尾推測與口語調校" Foreground="#94A3B8" FontFamily="Microsoft JhengHei UI" FontSize="11.5" Margin="0,2,0,0"/>
-                    </StackPanel>
-                    <TextBlock Text="JA" Foreground="#F472B6" FontWeight="Bold" FontSize="13" HorizontalAlignment="Right" VerticalAlignment="Center"/>
-                </Grid>
-            </RadioButton>
-            <RadioButton x:Name="OptEn" Style="{StaticResource LangCardStyle}" Tag="en">
-                <Grid>
-                    <StackPanel>
-                        <TextBlock Text="[3] 英文模式 (en)" Foreground="#F8FAFC" FontFamily="Microsoft JhengHei UI" FontSize="14.5" FontWeight="Bold"/>
-                        <TextBlock Text="歐美實況、技術講座、Podcast · 保留專有名詞原稱" Foreground="#94A3B8" FontFamily="Microsoft JhengHei UI" FontSize="11.5" Margin="0,2,0,0"/>
-                    </StackPanel>
-                    <TextBlock Text="EN" Foreground="#34D399" FontWeight="Bold" FontSize="13" HorizontalAlignment="Right" VerticalAlignment="Center"/>
-                </Grid>
-            </RadioButton>
-            <RadioButton x:Name="OptAuto" Style="{StaticResource LangCardStyle}" Tag="">
-                <Grid>
-                    <StackPanel>
-                        <TextBlock Text="[4] 自動偵測語言 (Auto)" Foreground="#F8FAFC" FontFamily="Microsoft JhengHei UI" FontSize="14.5" FontWeight="Bold"/>
-                        <TextBlock Text="適合多語系混雜影片 · 每句自動辨識語系並翻譯" Foreground="#94A3B8" FontFamily="Microsoft JhengHei UI" FontSize="11.5" Margin="0,2,0,0"/>
-                    </StackPanel>
-                    <TextBlock Text="AUTO" Foreground="#FBBF24" FontWeight="Bold" FontSize="12" HorizontalAlignment="Right" VerticalAlignment="Center"/>
-                </Grid>
-            </RadioButton>
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="4"/>
+                <RowDefinition Height="*"/>
+            </Grid.RowDefinitions>
 
-            <!-- 本機模型與直播主設定區 -->
-            <Border Background="#151A25" BorderBrush="#30394B" BorderThickness="1" CornerRadius="12" Padding="14,12" Margin="0,4,0,12">
-                <Grid>
+            <!-- 頂部極光漸層光條 -->
+            <Border Grid.Row="0" CornerRadius="20,20,0,0">
+                <Border.Background>
+                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                        <GradientStop Color="#38BDF8" Offset="0.0"/>
+                        <GradientStop Color="#818CF8" Offset="0.38"/>
+                        <GradientStop Color="#F472B6" Offset="0.72"/>
+                        <GradientStop Color="#34D399" Offset="1.0"/>
+                    </LinearGradientBrush>
+                </Border.Background>
+            </Border>
+
+            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <StackPanel Margin="24,20,24,22">
+                <!-- 頂部標題列與動態運行燈號 -->
+                <Grid Margin="0,0,0,16">
+                    <StackPanel>
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Image Source="C:\live-sub-translator\app.ico"
+                                   Width="40" Height="40"
+                                   Margin="0,0,12,0"
+                                   RenderOptions.BitmapScalingMode="HighQuality"
+                                   VerticalAlignment="Center">
+                                <Image.Effect>
+                                    <DropShadowEffect Color="#38BDF8" BlurRadius="14" ShadowDepth="0" Opacity="0.45"/>
+                                </Image.Effect>
+                            </Image>
+                            <StackPanel VerticalAlignment="Center">
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock Text="Live Sub Translator"
+                                               Foreground="#F8FAFC"
+                                               FontFamily="Microsoft JhengHei UI"
+                                               FontSize="19"
+                                               FontWeight="Bold"/>
+                                    <Border x:Name="StatusBadge"
+                                            Background="#22304C"
+                                            BorderBrush="#3B4E73"
+                                            BorderThickness="1"
+                                            CornerRadius="10"
+                                            Padding="9,2.5"
+                                            Margin="11,1,0,0"
+                                            VerticalAlignment="Center">
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Border x:Name="StatusDot"
+                                                    Width="7" Height="7"
+                                                    CornerRadius="4"
+                                                    Background="#94A3B8"
+                                                    Margin="0,0,6,0"
+                                                    VerticalAlignment="Center"/>
+                                            <TextBlock x:Name="StatusBadgeText"
+                                                       Text="待機中"
+                                                       Foreground="#CBD5E1"
+                                                       FontFamily="Microsoft JhengHei UI"
+                                                       FontSize="11"
+                                                       FontWeight="Bold"/>
+                                        </StackPanel>
+                                    </Border>
+                                </StackPanel>
+                                <TextBlock Text="本機微調 Whisper + 雙引擎即時雙語字幕 · 快捷鍵 1-4 切換語言 · Enter 啟動"
+                                           Foreground="#94A7C4"
+                                           FontFamily="Microsoft JhengHei UI"
+                                           FontSize="11.5"
+                                           Margin="0,2,0,0"/>
+                            </StackPanel>
+                        </StackPanel>
+                    </StackPanel>
+
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top">
+                        <Button x:Name="MinBtn" Content="—" Margin="0,0,6,0" FontSize="12" Style="{StaticResource WinCtrlBtn}" ToolTip="最小化視窗"/>
+                        <Button x:Name="CloseBtn" Content="✕" FontSize="13" Style="{StaticResource WinCtrlBtn}" ToolTip="關閉應用程式並停止翻譯"/>
+                    </StackPanel>
+                </Grid>
+
+                <!-- 語言選擇 2×2 活力卡片區 -->
+                <Grid Margin="0,0,0,6">
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="155"/>
-                        <ColumnDefinition Width="12"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="10"/>
                         <ColumnDefinition Width="*"/>
                     </Grid.ColumnDefinitions>
-                    <StackPanel Grid.Column="0">
-                        <TextBlock Text="本機翻譯引擎" Foreground="#A8B5C8" FontFamily="Microsoft JhengHei UI" FontSize="11.5" FontWeight="SemiBold" Margin="0,0,0,5"/>
-                        <ComboBox x:Name="ModelBox" SelectedIndex="0" Height="28" FontFamily="Microsoft JhengHei UI" FontSize="12">
-                            <ComboBoxItem Content="qwen2.5:7b (推薦)" Tag="qwen2.5:7b"/>
-                            <ComboBoxItem Content="translategemma:4b (Google本地翻譯)" Tag="translategemma:4b"/>
-                            <ComboBoxItem Content="qwen2.5-sub-tw:3b (微調專屬)" Tag="qwen2.5-sub-tw:3b"/>
-                            <ComboBoxItem Content="qwen2.5:3b (極速)" Tag="qwen2.5:3b"/>
-                        </ComboBox>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+
+                    <RadioButton x:Name="OptKo" Grid.Row="0" Grid.Column="0"
+                                 Style="{StaticResource LangCardBase}"
+                                 Background="#1D334D" BorderBrush="#38BDF8"
+                                 IsChecked="True" Tag="ko">
+                        <Grid>
+                            <StackPanel>
+                                <TextBlock Text="[1] 韓文模式" Foreground="#F8FAFC" FontFamily="Microsoft JhengHei UI" FontSize="14" FontWeight="Bold"/>
+                                <TextBlock Text="韓綜 · 偶像直播 · 主語還原與語氣調校" Foreground="#9DB0CA" FontFamily="Microsoft JhengHei UI" FontSize="11" Margin="0,3,0,0"/>
+                            </StackPanel>
+                            <Border Background="#2838BDF8" BorderBrush="#6638BDF8" BorderThickness="1" CornerRadius="7" Padding="7,2" HorizontalAlignment="Right" VerticalAlignment="Top">
+                                <TextBlock Text="KO" Foreground="#7DD3FC" FontFamily="Consolas" FontWeight="Bold" FontSize="11"/>
+                            </Border>
+                        </Grid>
+                    </RadioButton>
+
+                    <RadioButton x:Name="OptJa" Grid.Row="0" Grid.Column="2"
+                                 Style="{StaticResource LangCardBase}"
+                                 Background="#3A1D38" BorderBrush="#F472B6"
+                                 Tag="ja">
+                        <Grid>
+                            <StackPanel>
+                                <TextBlock Text="[2] 日文模式" Foreground="#F8FAFC" FontFamily="Microsoft JhengHei UI" FontSize="14" FontWeight="Bold"/>
+                                <TextBlock Text="動畫 · VTuber 直播 · 口語語尾調校" Foreground="#9DB0CA" FontFamily="Microsoft JhengHei UI" FontSize="11" Margin="0,3,0,0"/>
+                            </StackPanel>
+                            <Border Background="#28F472B6" BorderBrush="#66F472B6" BorderThickness="1" CornerRadius="7" Padding="7,2" HorizontalAlignment="Right" VerticalAlignment="Top">
+                                <TextBlock Text="JA" Foreground="#F9A8D4" FontFamily="Consolas" FontWeight="Bold" FontSize="11"/>
+                            </Border>
+                        </Grid>
+                    </RadioButton>
+
+                    <RadioButton x:Name="OptEn" Grid.Row="1" Grid.Column="0"
+                                 Style="{StaticResource LangCardBase}"
+                                 Background="#163834" BorderBrush="#34D399"
+                                 Tag="en">
+                        <Grid>
+                            <StackPanel>
+                                <TextBlock Text="[3] 英文模式" Foreground="#F8FAFC" FontFamily="Microsoft JhengHei UI" FontSize="14" FontWeight="Bold"/>
+                                <TextBlock Text="歐美實況 · 技術講座 · 保留品牌原稱" Foreground="#9DB0CA" FontFamily="Microsoft JhengHei UI" FontSize="11" Margin="0,3,0,0"/>
+                            </StackPanel>
+                            <Border Background="#2834D399" BorderBrush="#6634D399" BorderThickness="1" CornerRadius="7" Padding="7,2" HorizontalAlignment="Right" VerticalAlignment="Top">
+                                <TextBlock Text="EN" Foreground="#6EE7B7" FontFamily="Consolas" FontWeight="Bold" FontSize="11"/>
+                            </Border>
+                        </Grid>
+                    </RadioButton>
+
+                    <RadioButton x:Name="OptAuto" Grid.Row="1" Grid.Column="2"
+                                 Style="{StaticResource LangCardBase}"
+                                 Background="#3A2D16" BorderBrush="#FBBF24"
+                                 Tag="">
+                        <Grid>
+                            <StackPanel>
+                                <TextBlock Text="[4] 自動偵測語言" Foreground="#F8FAFC" FontFamily="Microsoft JhengHei UI" FontSize="14" FontWeight="Bold"/>
+                                <TextBlock Text="多語系混雜影片 · 逐句自動辨識" Foreground="#9DB0CA" FontFamily="Microsoft JhengHei UI" FontSize="11" Margin="0,3,0,0"/>
+                            </StackPanel>
+                            <Border Background="#28FBBF24" BorderBrush="#66FBBF24" BorderThickness="1" CornerRadius="7" Padding="6,2" HorizontalAlignment="Right" VerticalAlignment="Top">
+                                <TextBlock Text="AUTO" Foreground="#FDE68A" FontFamily="Consolas" FontWeight="Bold" FontSize="10.5"/>
+                            </Border>
+                        </Grid>
+                    </RadioButton>
+                </Grid>
+
+                <!-- 核心模型與效能模式設定區 -->
+                <Border Background="#161D32" BorderBrush="#2D3B5B" BorderThickness="1" CornerRadius="14" Padding="15,13" Margin="0,0,0,11">
+                    <StackPanel>
+                        <Grid Margin="0,0,0,10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="1.15*"/>
+                                <ColumnDefinition Width="10"/>
+                                <ColumnDefinition Width="1*"/>
+                                <ColumnDefinition Width="10"/>
+                                <ColumnDefinition Width="0.9*"/>
+                            </Grid.ColumnDefinitions>
+
+                            <StackPanel Grid.Column="0">
+                                <TextBlock Text="語音辨識模型 (Whisper)" Foreground="#7DD3FC" FontFamily="Microsoft JhengHei UI" FontSize="11" FontWeight="Bold" Margin="0,0,0,5"/>
+                                <ComboBox x:Name="AsrModelBox" SelectedIndex="0" Height="29" FontFamily="Microsoft JhengHei UI" FontSize="11.5">
+                                    <ComboBoxItem Content="whisper-large-v3-turbo-ko (微調專屬)" Tag="models\whisper-large-v3-turbo-ko-ct2"/>
+                                    <ComboBoxItem Content="large-v3-turbo (官方預設)" Tag="large-v3-turbo"/>
+                                    <ComboBoxItem Content="large-v3 (最高精度)" Tag="large-v3"/>
+                                    <ComboBoxItem Content="medium (較省顯存)" Tag="medium"/>
+                                </ComboBox>
+                            </StackPanel>
+
+                            <StackPanel Grid.Column="2">
+                                <TextBlock Text="本機翻譯引擎 (Ollama)" Foreground="#C4B5FD" FontFamily="Microsoft JhengHei UI" FontSize="11" FontWeight="Bold" Margin="0,0,0,5"/>
+                                <ComboBox x:Name="ModelBox" SelectedIndex="0" Height="29" FontFamily="Microsoft JhengHei UI" FontSize="11.5">
+                                    <ComboBoxItem Content="qwen2.5:7b (推薦均衡)" Tag="qwen2.5:7b"/>
+                                    <ComboBoxItem Content="qwen2.5:3b (極速最順暢)" Tag="qwen2.5:3b"/>
+                                    <ComboBoxItem Content="translategemma:4b (Google)" Tag="translategemma:4b"/>
+                                    <ComboBoxItem Content="gemma2:9b (高精準)" Tag="gemma2:9b"/>
+                                </ComboBox>
+                            </StackPanel>
+
+                            <StackPanel Grid.Column="4">
+                                <TextBlock Text="效能與流暢度模式" Foreground="#6EE7B7" FontFamily="Microsoft JhengHei UI" FontSize="11" FontWeight="Bold" Margin="0,0,0,5"/>
+                                <ComboBox x:Name="PerfModeBox" SelectedIndex="0" Height="29" FontFamily="Microsoft JhengHei UI" FontSize="11.5">
+                                    <ComboBoxItem Content="⚡ 平衡高速 (推薦)" Tag="balanced"/>
+                                    <ComboBoxItem Content="🚀 極速省資源" Tag="turbo"/>
+                                    <ComboBoxItem Content="🎯 高精準精修" Tag="accurate"/>
+                                </ComboBox>
+                            </StackPanel>
+                        </Grid>
+
+                        <StackPanel>
+                            <TextBlock Text="直播主 / 團體（輸入後可立即聯網抓取關鍵字，或啟動時自動抓取給 Whisper 與 Ollama）" Foreground="#A8B8D0" FontFamily="Microsoft JhengHei UI" FontSize="11" FontWeight="SemiBold" Margin="0,0,0,5"/>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="30"/>
+                                </Grid.ColumnDefinitions>
+                                <ComboBox x:Name="SubjectBox"
+                                          Grid.Column="0"
+                                          IsEditable="True"
+                                          IsTextSearchEnabled="True"
+                                          StaysOpenOnEdit="True"
+                                          Height="29"
+                                          VerticalContentAlignment="Center"
+                                          FontFamily="Microsoft JhengHei UI"
+                                          FontSize="12"
+                                          ToolTip="輸入直播主或團體名稱（如 NMIXX、吳海媛、星街彗星），點右側「抓取關鍵字」即時由網路＋Ollama建立專屬詞庫"/>
+                                <Button x:Name="FetchGlossaryBtn"
+                                        Grid.Column="1"
+                                        Content="🌐 抓取關鍵字"
+                                        Height="29"
+                                        Padding="10,0"
+                                        Margin="6,0,0,0"
+                                        Background="#1A365D"
+                                        Foreground="#7DD3FC"
+                                        BorderBrush="#38BDF8"
+                                        BorderThickness="1"
+                                        FontFamily="Microsoft JhengHei UI"
+                                        FontSize="11"
+                                        FontWeight="Bold"
+                                        Cursor="Hand"
+                                        ToolTip="立即聯網搜尋 Wikipedia / Wikidata / 網頁梗，並由目前選取的 Ollama 模型萃取專屬翻譯關鍵字"/>
+                                <Button x:Name="ViewGlossaryBtn"
+                                        Grid.Column="2"
+                                        Content="📋 詞庫"
+                                        Height="29"
+                                        Padding="9,0"
+                                        Margin="5,0,0,0"
+                                        Background="#222D47"
+                                        Foreground="#C4B5FD"
+                                        BorderBrush="#6366F1"
+                                        BorderThickness="1"
+                                        FontFamily="Microsoft JhengHei UI"
+                                        FontSize="11"
+                                        FontWeight="SemiBold"
+                                        Cursor="Hand"
+                                        ToolTip="檢視、手動新增或刪除該直播主／團體的專屬翻譯關鍵字"/>
+                                <Button x:Name="ClearSubjectBtn"
+                                        Grid.Column="3"
+                                        Content="✕"
+                                        Height="29"
+                                        Margin="5,0,0,0"
+                                        Background="#222D47"
+                                        Foreground="#94A3B8"
+                                        BorderBrush="#37486B"
+                                        BorderThickness="1"
+                                        FontSize="11"
+                                        Cursor="Hand"
+                                        ToolTip="清空目前輸入框"/>
+                            </Grid>
+                            <Border x:Name="SubjectStatusBar"
+                                    Background="#11192E"
+                                    BorderBrush="#253456"
+                                    BorderThickness="1"
+                                    CornerRadius="8"
+                                    Padding="9,5"
+                                    Margin="0,7,0,0"
+                                    Visibility="Collapsed">
+                                <TextBlock x:Name="SubjectStatusText"
+                                           Text=""
+                                           Foreground="#93C5FD"
+                                           FontFamily="Microsoft JhengHei UI"
+                                           FontSize="11"
+                                           TextWrapping="Wrap"/>
+                            </Border>
+                        </StackPanel>
                     </StackPanel>
-                    <StackPanel Grid.Column="2">
-                        <TextBlock Text="直播主 / 團體（自動載入專屬詞庫）" Foreground="#A8B5C8" FontFamily="Microsoft JhengHei UI" FontSize="11.5" FontWeight="SemiBold" Margin="0,0,0,5"/>
+                </Border>
+
+                <!-- 線上 AI 混合增強與資安隱私設定列 -->
+                <Border Background="#161D32" BorderBrush="#2D3B5B" BorderThickness="1" CornerRadius="14" Padding="15,12" Margin="0,0,0,16">
+                    <StackPanel>
                         <Grid>
                             <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="215"/>
+                                <ColumnDefinition Width="12"/>
                                 <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="26"/>
                             </Grid.ColumnDefinitions>
-                            <ComboBox x:Name="SubjectBox"
-                                      Grid.Column="0"
-                                      IsEditable="True"
-                                      IsTextSearchEnabled="True"
-                                      StaysOpenOnEdit="True"
-                                      Height="28"
-                                      VerticalContentAlignment="Center"
+                            <StackPanel Grid.Column="0">
+                                <TextBlock Text="☁ 雲端精修引擎（選用）" Foreground="#F9A8D4" FontFamily="Microsoft JhengHei UI" FontSize="11" FontWeight="Bold" Margin="0,0,0,5"/>
+                                <ComboBox x:Name="CloudModelBox" SelectedIndex="0" IsEnabled="True" Height="29" FontFamily="Microsoft JhengHei UI" FontSize="11.5">
+                                    <ComboBoxItem Content="GitHub Models (GPT-4o mini)" Tag="gpt-4o-mini"/>
+                                    <ComboBoxItem Content="Google Gemini (2.0 Flash)" Tag="gemini-2.0-flash"/>
+                                    <ComboBoxItem Content="Groq Llama 3.3 70B" Tag="llama-3.3-70b-versatile"/>
+                                    <ComboBoxItem Content="OpenRouter (Free)" Tag="google/gemini-2.0-flash-exp:free"/>
+                                </ComboBox>
+                            </StackPanel>
+                            <StackPanel Grid.Column="2">
+                                <Grid Margin="0,0,0,5">
+                                    <TextBlock Text="線上 AI API Key（留空則純本機執行）" Foreground="#A8B8D0" FontFamily="Microsoft JhengHei UI" FontSize="11" FontWeight="SemiBold"/>
+                                    <TextBlock Text="🔐 DPAPI 本機加密保護" Foreground="#6EE7B7" FontFamily="Microsoft JhengHei UI" FontSize="10.5" FontWeight="Bold" HorizontalAlignment="Right"/>
+                                </Grid>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="30"/>
+                                    </Grid.ColumnDefinitions>
+                                    <PasswordBox x:Name="ApiKeyBox"
+                                                 Grid.Column="0"
+                                                 Height="29"
+                                                 Padding="8,5"
+                                                 Background="#0E1324"
+                                                 Foreground="#F8FAFC"
+                                                 BorderBrush="#36466B"
+                                                 CaretBrush="#38BDF8"
+                                                 FontFamily="Consolas"
+                                                 FontSize="12"
+                                                 ToolTip="以 Windows DPAPI 綁定本機帳戶加密儲存，絕不寫入明文或暴露於命令列"/>
+                                    <Button x:Name="ClearKeyBtn"
+                                            Grid.Column="1"
+                                            Content="✕"
+                                            Height="29"
+                                            Margin="5,0,0,0"
+                                            Background="#222D47"
+                                            Foreground="#FCA5A5"
+                                            BorderBrush="#37486B"
+                                            BorderThickness="1"
+                                            FontSize="11"
+                                            Cursor="Hand"
+                                            ToolTip="立即清除已儲存的 API Key"/>
+                                </Grid>
+                            </StackPanel>
+                        </Grid>
+
+                        <Grid Margin="0,10,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="1.25*"/>
+                                <ColumnDefinition Width="12"/>
+                                <ColumnDefinition Width="1*"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0">
+                                <Grid Margin="0,0,0,4">
+                                    <TextBlock Text="字幕字體大小（即時連動懸浮視窗）" Foreground="#7DD3FC" FontFamily="Microsoft JhengHei UI" FontSize="11" FontWeight="Bold"/>
+                                    <TextBlock x:Name="SubFontLabel" Text="27 pt" Foreground="#FDE68A" FontFamily="Consolas" FontSize="11.5" FontWeight="Bold" HorizontalAlignment="Right"/>
+                                </Grid>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="28"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="28"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Button x:Name="SubFontDownBtn" Grid.Column="0" Content="A-" Height="24" Background="#222D47" Foreground="#CBD5E1" BorderBrush="#37486B" BorderThickness="1" FontSize="10.5" FontWeight="Bold" Cursor="Hand"/>
+                                    <Slider x:Name="SubFontSlider" Grid.Column="1" Minimum="16" Maximum="56" Value="27" TickFrequency="1" IsSnapToTickEnabled="True" VerticalAlignment="Center" Margin="8,0,8,0" ToolTip="拖曳即時調整懸浮視窗的原文與繁中字幕大小（16~56pt）"/>
+                                    <Button x:Name="SubFontUpBtn" Grid.Column="2" Content="A+" Height="24" Background="#222D47" Foreground="#CBD5E1" BorderBrush="#37486B" BorderThickness="1" FontSize="10.5" FontWeight="Bold" Cursor="Hand"/>
+                                </Grid>
+                            </StackPanel>
+                            <StackPanel Grid.Column="2">
+                                <TextBlock Text="字幕視窗尺寸（亦可直接拖曳邊框）" Foreground="#6EE7B7" FontFamily="Microsoft JhengHei UI" FontSize="11" FontWeight="Bold" Margin="0,0,0,4"/>
+                                <ComboBox x:Name="SubSizeBox" SelectedIndex="1" Height="26" FontFamily="Microsoft JhengHei UI" FontSize="11.5">
+                                    <ComboBoxItem Content="精巧 (800 × 250)" Tag="800x250"/>
+                                    <ComboBoxItem Content="標準 (1120 × 340)" Tag="1120x340"/>
+                                    <ComboBoxItem Content="寬螢幕 (1440 × 420)" Tag="1440x420"/>
+                                    <ComboBoxItem Content="大劇院 (1680 × 480)" Tag="1680x480"/>
+                                </ComboBox>
+                            </StackPanel>
+                        </Grid>
+
+                        <Grid Margin="0,10,0,0">
+                            <CheckBox x:Name="PrivacyModeChk"
+                                      Content="🔒 隱私無痕模式（不留存逐字稿至硬碟 · 結束時自動清除字幕暫存）"
+                                      Foreground="#93C5FD"
                                       FontFamily="Microsoft JhengHei UI"
-                                      FontSize="12"
-                                      ToolTip="輸入新名稱自動聯網抓詞庫，或點右側箭頭選取曾看過的直播主"/>
-                            <Button x:Name="ClearSubjectBtn"
-                                    Grid.Column="1"
-                                    Content="✕"
-                                    Height="28"
-                                    Margin="4,0,0,0"
-                                    Background="#1E293B"
-                                    Foreground="#94A3B8"
-                                    BorderBrush="#334155"
-                                    BorderThickness="1"
-                                    FontSize="11"
-                                    Cursor="Hand"
-                                    ToolTip="清空目前輸入框"/>
+                                      FontSize="11.5"
+                                      FontWeight="SemiBold"
+                                      VerticalContentAlignment="Center"
+                                      Cursor="Hand"
+                                      ToolTip="啟用後所有對話僅即時顯示於畫面，不寫入 logs/*.txt 逐字稿"/>
                         </Grid>
                     </StackPanel>
-                </Grid>
-            </Border>
+                </Border>
 
-            <!-- 線上 AI 混合增強設定列 -->
-            <Border Background="#151A25" BorderBrush="#30394B" BorderThickness="1" CornerRadius="12" Padding="14,11" Margin="0,0,0,16">
+                <!-- 底部操作工具列與啟停主按鈕 -->
                 <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="195"/>
-                        <ColumnDefinition Width="12"/>
-                        <ColumnDefinition Width="*"/>
-                    </Grid.ColumnDefinitions>
-                    <StackPanel Grid.Column="0">
-                        <TextBlock Text="雲端精修引擎" Foreground="#A8B5C8" FontFamily="Microsoft JhengHei UI" FontSize="11.5" FontWeight="SemiBold" Margin="0,0,0,5"/>
-                        <ComboBox x:Name="CloudModelBox" SelectedIndex="0" IsEnabled="True" Height="28" FontFamily="Microsoft JhengHei UI" FontSize="12">
-                            <ComboBoxItem Content="GitHub Models (GPT-4o mini)" Tag="gpt-4o-mini"/>
-                            <ComboBoxItem Content="Google Gemini (gemini-2.0-flash)" Tag="gemini-2.0-flash"/>
-                            <ComboBoxItem Content="Groq Llama 3.3 70B" Tag="llama-3.3-70b-versatile"/>
-                            <ComboBoxItem Content="OpenRouter (Free)" Tag="google/gemini-2.0-flash-exp:free"/>
-                        </ComboBox>
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Center">
+                        <Button x:Name="LogsBtn" Content="📂 逐字稿" Style="{StaticResource ToolPillBtn}"/>
+                        <Button x:Name="GlossaryBtn" Content="✨ 自訂詞庫" Foreground="#7DD3FC" Style="{StaticResource ToolPillBtn}"/>
+                        <Button x:Name="RuntimeLogBtn" Content="📟 運行日誌" Foreground="#6EE7B7" Style="{StaticResource ToolPillBtn}" ToolTip="檢視背景語音辨識與翻譯日誌"/>
+                        <Button x:Name="ClearLogsBtn" Content="🗑 清空" Foreground="#FCA5A5" Margin="0" Style="{StaticResource ToolPillBtn}"/>
                     </StackPanel>
-                    <StackPanel Grid.Column="2">
-                        <TextBlock Text="線上 AI API Key（填入後定稿走雲端，留空純本機）" Foreground="#A8B5C8" FontFamily="Microsoft JhengHei UI" FontSize="11.5" FontWeight="SemiBold" Margin="0,0,0,5"/>
-                        <PasswordBox x:Name="ApiKeyBox"
-                                     Height="28"
-                                     Padding="6,4"
-                                     Background="#0F131A"
-                                     Foreground="#F8FAFC"
-                                     BorderBrush="#334155"
-                                     CaretBrush="#38BDF8"
-                                     FontFamily="Consolas"
-                                     FontSize="12"
-                                     ToolTip="填入免費 API Key（如 GitHub github_pat_... / Groq / OpenRouter）走雲端定稿，留空則使用純本機 Ollama"/>
-                    </StackPanel>
+                    <Button x:Name="ToggleBtn"
+                            Content="▶ 啟動即時翻譯"
+                            HorizontalAlignment="Right"
+                            Style="{StaticResource PrimaryCtaBtn}">
+                        <Button.Background>
+                            <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                <GradientStop Color="#0EA5E9" Offset="0.0"/>
+                                <GradientStop Color="#6366F1" Offset="1.0"/>
+                            </LinearGradientBrush>
+                        </Button.Background>
+                    </Button>
                 </Grid>
-            </Border>
-
-            <!-- 底部操作工具列與啟停主按鈕 -->
-            <Grid>
-                <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
-                    <Button x:Name="LogsBtn"
-                            Content="逐字稿目錄"
-                            Padding="9,8"
-                            Margin="0,0,6,0"
-                            Background="#1E293B"
-                            Foreground="#CBD5E1"
-                            BorderBrush="#334155"
-                            BorderThickness="1"
-                            FontFamily="Microsoft JhengHei UI"
-                            FontSize="11.5"
-                            Cursor="Hand"/>
-                    <Button x:Name="GlossaryBtn"
-                            Content="自訂詞庫"
-                            Padding="9,8"
-                            Margin="0,0,6,0"
-                            Background="#1E293B"
-                            Foreground="#38BDF8"
-                            BorderBrush="#334155"
-                            BorderThickness="1"
-                            FontFamily="Microsoft JhengHei UI"
-                            FontSize="11.5"
-                            Cursor="Hand"/>
-                    <Button x:Name="RuntimeLogBtn"
-                            Content="運行日誌"
-                            Padding="9,8"
-                            Margin="0,0,6,0"
-                            Background="#1E293B"
-                            Foreground="#A7F3D0"
-                            BorderBrush="#334155"
-                            BorderThickness="1"
-                            FontFamily="Microsoft JhengHei UI"
-                            FontSize="11.5"
-                            Cursor="Hand"
-                            ToolTip="檢視背景語音辨識與翻譯日誌"/>
-                    <Button x:Name="ClearLogsBtn"
-                            Content="清空逐字稿"
-                            Padding="9,8"
-                            Background="#1E293B"
-                            Foreground="#F87171"
-                            BorderBrush="#334155"
-                            BorderThickness="1"
-                            FontFamily="Microsoft JhengHei UI"
-                            FontSize="11.5"
-                            Cursor="Hand"/>
                 </StackPanel>
-                <Button x:Name="ToggleBtn"
-                        Content="▶ 啟動即時翻譯"
-                        HorizontalAlignment="Right"
-                        Padding="18,9"
-                        Background="#0284C7"
-                        Foreground="#FFFFFF"
-                        BorderThickness="0"
-                        FontFamily="Microsoft JhengHei UI"
-                        FontSize="13.5"
-                        FontWeight="Bold"
-                        Cursor="Hand"/>
-            </Grid>
-        </StackPanel>
+            </ScrollViewer>
+
+            <!-- 主控台右下角縮放把手 -->
+            <Thumb x:Name="MainResizeGrip"
+                   Grid.Row="1"
+                   HorizontalAlignment="Right"
+                   VerticalAlignment="Bottom"
+                   Width="24"
+                   Height="24"
+                   Margin="0,0,4,4"
+                   Cursor="SizeNWSE"
+                   Opacity="0.68"
+                   ToolTip="拖曳調整主控台視窗大小">
+                <Thumb.Template>
+                    <ControlTemplate>
+                        <Border Background="Transparent">
+                            <TextBlock Text="◢"
+                                       Foreground="#7DD3FC"
+                                       FontSize="14"
+                                       HorizontalAlignment="Right"
+                                       VerticalAlignment="Bottom"/>
+                        </Border>
+                    </ControlTemplate>
+                </Thumb.Template>
+            </Thumb>
+        </Grid>
     </Border>
 </Window>
 "@
@@ -305,31 +608,180 @@ $window = [Windows.Markup.XamlReader]::Load($reader)
 $minBtn          = $window.FindName("MinBtn")
 $closeBtn        = $window.FindName("CloseBtn")
 $statusBadge     = $window.FindName("StatusBadge")
+$statusDot       = $window.FindName("StatusDot")
 $statusBadgeText = $window.FindName("StatusBadgeText")
 $optKo           = $window.FindName("OptKo")
 $optJa           = $window.FindName("OptJa")
 $optEn           = $window.FindName("OptEn")
 $optAuto         = $window.FindName("OptAuto")
+$asrModelBox     = $window.FindName("AsrModelBox")
 $modelBox        = $window.FindName("ModelBox")
-$subjectBox      = $window.FindName("SubjectBox")
-$clearSubjectBtn = $window.FindName("ClearSubjectBtn")
+$perfModeBox     = $window.FindName("PerfModeBox")
+$subjectBox        = $window.FindName("SubjectBox")
+$fetchGlossaryBtn  = $window.FindName("FetchGlossaryBtn")
+$viewGlossaryBtn   = $window.FindName("ViewGlossaryBtn")
+$clearSubjectBtn   = $window.FindName("ClearSubjectBtn")
+$subjectStatusBar  = $window.FindName("SubjectStatusBar")
+$subjectStatusText = $window.FindName("SubjectStatusText")
 $logsBtn         = $window.FindName("LogsBtn")
 $glossaryBtn     = $window.FindName("GlossaryBtn")
 $runtimeLogBtn   = $window.FindName("RuntimeLogBtn")
 $clearLogsBtn    = $window.FindName("ClearLogsBtn")
-$toggleBtn       = $window.FindName("ToggleBtn")
-$cloudModelBox   = $window.FindName("CloudModelBox")
-$apiKeyBox       = $window.FindName("ApiKeyBox")
+$toggleBtn         = $window.FindName("ToggleBtn")
+$cloudModelBox     = $window.FindName("CloudModelBox")
+$apiKeyBox         = $window.FindName("ApiKeyBox")
+$clearKeyBtn       = $window.FindName("ClearKeyBtn")
+$privacyModeChk    = $window.FindName("PrivacyModeChk")
+$subFontSlider     = $window.FindName("SubFontSlider")
+$subFontLabel      = $window.FindName("SubFontLabel")
+$subFontDownBtn    = $window.FindName("SubFontDownBtn")
+$subFontUpBtn      = $window.FindName("SubFontUpBtn")
+$subSizeBox        = $window.FindName("SubSizeBox")
+$mainResizeGrip    = $window.FindName("MainResizeGrip")
+$overlayLayoutFile = Join-Path $workDir "logs\overlay_layout.json"
+$script:SuppressOverlaySync = $false
 
-$configFile = Join-Path $workDir "logs\app_config.json" if (Test-Path -LiteralPath $configFile) {
+# ---- 資安核心：DPAPI 金鑰加密、Windows ACL 鎖定與安全命令列跳脫 ----
+$script:DpapiEntropy = [System.Text.Encoding]::UTF8.GetBytes("LiveSubTranslator::DPAPI::v1")
+
+function Protect-ApiKey([string]$plain) {
+    if ([string]::IsNullOrWhiteSpace($plain)) { return "" }
+    $raw = [System.Text.Encoding]::UTF8.GetBytes($plain.Trim())
+    $enc = [System.Security.Cryptography.ProtectedData]::Protect(
+        $raw, $script:DpapiEntropy, [System.Security.Cryptography.DataProtectionScope]::CurrentUser
+    )
+    return "dpapi:" + [Convert]::ToBase64String($enc)
+}
+
+function Unprotect-ApiKey([string]$stored) {
+    if ([string]::IsNullOrWhiteSpace($stored)) { return "" }
+    if ($stored.StartsWith("dpapi:")) {
+        try {
+            $enc = [Convert]::FromBase64String($stored.Substring(6))
+            $raw = [System.Security.Cryptography.ProtectedData]::Unprotect(
+                $enc, $script:DpapiEntropy, [System.Security.Cryptography.DataProtectionScope]::CurrentUser
+            )
+            return [System.Text.Encoding]::UTF8.GetString($raw)
+        } catch {
+            return ""
+        }
+    }
+    return $stored.Trim()
+}
+
+function Set-PrivateFileAcl([string]$filePath) {
+    if (-not (Test-Path -LiteralPath $filePath)) { return }
+    try {
+        $principal = if ($env:USERDOMAIN) { "$($env:USERDOMAIN)\$($env:USERNAME)" } else { $env:USERNAME }
+        & icacls.exe $filePath /inheritance:r /grant:r "${principal}:(F)" "SYSTEM:(F)" | Out-Null
+    } catch {}
+}
+
+function Format-WinArg([string]$arg) {
+    if ($null -eq $arg) { return '""' }
+    $escaped = $arg -replace '(\\*)"', '$1$1\"'
+    $escaped = $escaped -replace '(\\+)$', '$1$1'
+    return '"' + $escaped + '"'
+}
+
+function Save-AppConfig([string]$apiKeyPlain, [string]$cloudModelVal, [string]$asrModelVal, [string]$llmModelVal, [string]$perfModeVal, [string]$langVal, [bool]$privacyVal) {
+    try {
+        $logDir = Split-Path -Parent $configFile
+        if (-not (Test-Path -LiteralPath $logDir)) { New-Item -ItemType Directory -Path $logDir | Out-Null }
+        $cfgObj = @{
+            apiKeyProtected = (Protect-ApiKey $apiKeyPlain)
+            cloudModel      = $cloudModelVal
+            asrModel        = $asrModelVal
+            llmModel        = $llmModelVal
+            perfMode        = $perfModeVal
+            lang            = $langVal
+            privacyMode     = $privacyVal
+        }
+        $cfgJson = ConvertTo-Json -InputObject $cfgObj -Depth 2
+        [System.IO.File]::WriteAllText($configFile, $cfgJson, (New-Object System.Text.UTF8Encoding $false))
+        Set-PrivateFileAcl $configFile
+    } catch {}
+}
+
+# 預先 Freeze 狀態切換用漸層與畫刷
+function New-FrozenBrush([string]$hex) {
+    $b = [System.Windows.Media.BrushConverter]::new().ConvertFromString($hex)
+    if ($b.CanFreeze) { $b.Freeze() }
+    return $b
+}
+function New-FrozenGradient([string]$c1, [string]$c2) {
+    $g = New-Object System.Windows.Media.LinearGradientBrush(
+        [System.Windows.Media.ColorConverter]::ConvertFromString($c1),
+        [System.Windows.Media.ColorConverter]::ConvertFromString($c2),
+        [System.Windows.Point]::new(0, 0),
+        [System.Windows.Point]::new(1, 0)
+    )
+    $g.Freeze()
+    return $g
+}
+
+$ctaStartBrush     = New-FrozenGradient "#0EA5E9" "#6366F1"
+$ctaStopBrush      = New-FrozenGradient "#F43F5E" "#DC2626"
+$badgeIdleBg       = New-FrozenBrush "#22304C"
+$badgeIdleBorder   = New-FrozenBrush "#3B4E73"
+$badgeIdleDot      = New-FrozenBrush "#94A3B8"
+$badgeIdleText     = New-FrozenBrush "#CBD5E1"
+$badgeRunBg        = New-FrozenBrush "#0D3D30"
+$badgeRunBorder    = New-FrozenBrush "#34D399"
+$badgeRunDot       = New-FrozenBrush "#34D399"
+$badgeRunText      = New-FrozenBrush "#6EE7B7"
+
+$pulseAnim = New-Object System.Windows.Media.Animation.DoubleAnimation
+$pulseAnim.From = 1.0
+$pulseAnim.To = 0.28
+$pulseAnim.Duration = [System.Windows.Duration]::new([TimeSpan]::FromMilliseconds(950))
+$pulseAnim.AutoReverse = $true
+$pulseAnim.RepeatBehavior = [System.Windows.Media.Animation.RepeatBehavior]::Forever
+
+function Select-ComboByTag($combo, [string]$tagVal) {
+    if ([string]::IsNullOrWhiteSpace($tagVal)) { return }
+    for ($i = 0; $i -lt $combo.Items.Count; $i++) {
+        if ([string]$combo.Items[$i].Tag -eq $tagVal) {
+            $combo.SelectedIndex = $i
+            break
+        }
+    }
+}
+
+# 若本機尚未存在微調後的 Whisper 模型，預設退回 large-v3-turbo
+if (-not (Test-Path -LiteralPath (Join-Path $workDir "models\whisper-large-v3-turbo-ko-ct2\model.bin"))) {
+    $asrModelBox.SelectedIndex = 1
+}
+
+$configFile = Join-Path $workDir "logs\app_config.json"
+if (Test-Path -LiteralPath $configFile) {
     try {
         $cfg = [System.IO.File]::ReadAllText($configFile, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
-        if ($cfg.apiKey) { $apiKeyBox.Password = [string]$cfg.apiKey } if ($cfg.cloudModel) {
-            for ($i = 0; $i -lt $cloudModelBox.Items.Count; $i++) {
-                if ($cloudModelBox.Items[$i].Tag -eq $cfg.cloudModel) { $cloudModelBox.SelectedIndex = $i
-                    break
-                }
+        $migratedPlaintext = $false
+        if ($cfg.apiKeyProtected) {
+            $apiKeyBox.Password = Unprotect-ApiKey ([string]$cfg.apiKeyProtected)
+        } elseif ($cfg.apiKey) {
+            # 自動將舊版明文 apiKey 遷移為 Windows DPAPI 加密格式
+            $apiKeyBox.Password = [string]$cfg.apiKey
+            $migratedPlaintext = $true
+        }
+        if ($cfg.cloudModel) { Select-ComboByTag $cloudModelBox ([string]$cfg.cloudModel) }
+        if ($cfg.asrModel)   { Select-ComboByTag $asrModelBox ([string]$cfg.asrModel) }
+        if ($cfg.llmModel)   { Select-ComboByTag $modelBox ([string]$cfg.llmModel) }
+        if ($cfg.perfMode)   { Select-ComboByTag $perfModeBox ([string]$cfg.perfMode) }
+        if ($null -ne $cfg.privacyMode) { $privacyModeChk.IsChecked = [bool]$cfg.privacyMode }
+        if ($null -ne $cfg.lang) {
+            foreach ($opt in @($optKo, $optJa, $optEn, $optAuto)) {
+                if ([string]$opt.Tag -eq [string]$cfg.lang) { $opt.IsChecked = $true; break }
             }
+        }
+        if ($migratedPlaintext) {
+            $asrInit = if ($asrModelBox.SelectedItem -and $asrModelBox.SelectedItem.Tag) { [string]$asrModelBox.SelectedItem.Tag } else { "large-v3-turbo" }
+            $llmInit = if ($modelBox.SelectedItem -and $modelBox.SelectedItem.Tag) { [string]$modelBox.SelectedItem.Tag } else { "qwen2.5:7b" }
+            $perfInit = if ($perfModeBox.SelectedItem -and $perfModeBox.SelectedItem.Tag) { [string]$perfModeBox.SelectedItem.Tag } else { "balanced" }
+            $cloudInit = if ($cloudModelBox.SelectedItem -and $cloudModelBox.SelectedItem.Tag) { [string]$cloudModelBox.SelectedItem.Tag } else { "gpt-4o-mini" }
+            $langInit = if ($null -ne $cfg.lang) { [string]$cfg.lang } else { "ko" }
+            Save-AppConfig $apiKeyBox.Password $cloudInit $asrInit $llmInit $perfInit $langInit ([bool]$privacyModeChk.IsChecked)
         }
     } catch {}
 }
@@ -352,9 +804,104 @@ foreach ($item in $script:StreamerHistory) {
     [void]$subjectBox.Items.Add($item)
 }
 
+# 載入既有懸浮字幕字體與視窗尺寸設定並即時連動
+function Sync-OverlayLayoutFromLauncher([Nullable[double]]$fontSize = $null, [string]$sizeTag = "") {
+    if ($script:SuppressOverlaySync) { return }
+    try {
+        $dir = Split-Path -Parent $overlayLayoutFile
+        if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir | Out-Null }
+        $obj = @{
+            width       = 1120
+            height      = 340
+            trnFontSize = 27
+            bgMode      = 0
+            updatedBy   = "launcher"
+        }
+        if (Test-Path -LiteralPath $overlayLayoutFile) {
+            try {
+                $existing = [System.IO.File]::ReadAllText($overlayLayoutFile, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
+                if ($null -ne $existing.width)       { $obj.width       = [int]$existing.width }
+                if ($null -ne $existing.height)      { $obj.height      = [int]$existing.height }
+                if ($null -ne $existing.left)        { $obj.left        = [int]$existing.left }
+                if ($null -ne $existing.top)         { $obj.top         = [int]$existing.top }
+                if ($null -ne $existing.trnFontSize) { $obj.trnFontSize = [int]$existing.trnFontSize }
+                if ($null -ne $existing.bgMode)      { $obj.bgMode      = [int]$existing.bgMode }
+            } catch {}
+        }
+        if ($null -ne $fontSize) {
+            $obj.trnFontSize = [int][Math]::Max(16, [Math]::Min(56, [Math]::Round($fontSize)))
+        }
+        if ($sizeTag -match '^(\d+)x(\d+)$') {
+            $obj.width  = [int]$Matches[1]
+            $obj.height = [int]$Matches[2]
+        }
+        $json = ConvertTo-Json -InputObject $obj -Depth 2
+        [System.IO.File]::WriteAllText($overlayLayoutFile, $json, (New-Object System.Text.UTF8Encoding $false))
+    } catch {}
+}
+
+if (Test-Path -LiteralPath $overlayLayoutFile) {
+    try {
+        $script:SuppressOverlaySync = $true
+        $ovCfg = [System.IO.File]::ReadAllText($overlayLayoutFile, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
+        if ($null -ne $ovCfg.trnFontSize) {
+            $fs = [Math]::Max(16, [Math]::Min(56, [int]$ovCfg.trnFontSize))
+            $subFontSlider.Value = $fs
+            $subFontLabel.Text = "$fs pt"
+        }
+        if ($null -ne $ovCfg.width -and $null -ne $ovCfg.height) {
+            Select-ComboByTag $subSizeBox "$([int]$ovCfg.width)x$([int]$ovCfg.height)"
+        }
+    } catch {} finally {
+        $script:SuppressOverlaySync = $false
+    }
+}
+
+$subFontSlider.Add_ValueChanged({
+    $val = [int][Math]::Round($subFontSlider.Value)
+    $subFontLabel.Text = "$val pt"
+    Sync-OverlayLayoutFromLauncher -fontSize $val
+})
+
+$subFontDownBtn.Add_Click({
+    $subFontSlider.Value = [Math]::Max($subFontSlider.Minimum, $subFontSlider.Value - 2)
+})
+
+$subFontUpBtn.Add_Click({
+    $subFontSlider.Value = [Math]::Min($subFontSlider.Maximum, $subFontSlider.Value + 2)
+})
+
+$subSizeBox.Add_SelectionChanged({
+    if ($null -ne $subSizeBox.SelectedItem -and $subSizeBox.SelectedItem.Tag) {
+        Sync-OverlayLayoutFromLauncher -sizeTag ([string]$subSizeBox.SelectedItem.Tag)
+    }
+})
+
+$mainResizeGrip.Add_DragDelta({
+    param($sender, $e)
+    $wa = [System.Windows.SystemParameters]::WorkArea
+    $window.Width  = [Math]::Max($window.MinWidth,  [Math]::Min($wa.Width - 20,  $window.Width  + $e.HorizontalChange))
+    $window.Height = [Math]::Max($window.MinHeight, [Math]::Min($wa.Height - 20, $window.Height + $e.VerticalChange))
+})
+
 $window.Add_MouseLeftButtonDown({
     param($sender, $e)
     if ($e.ButtonState -eq [System.Windows.Input.MouseButtonState]::Pressed) {
+        $src = $e.OriginalSource
+        while ($null -ne $src) {
+            if ($src -is [System.Windows.Controls.Primitives.Thumb] -or
+                $src -is [System.Windows.Controls.Slider] -or
+                $src -is [System.Windows.Controls.Button] -or
+                $src -is [System.Windows.Controls.ComboBox] -or
+                $src -is [System.Windows.Controls.TextBox] -or
+                $src -is [System.Windows.Controls.PasswordBox] -or
+                $src -is [System.Windows.Controls.CheckBox] -or
+                $src -is [System.Windows.Controls.RadioButton] -or
+                $src -is [System.Windows.Controls.Primitives.ScrollBar]) {
+                return
+            }
+            $src = [System.Windows.Media.VisualTreeHelper]::GetParent($src)
+        }
         try { $window.DragMove() } catch {}
     }
 })
@@ -364,10 +911,355 @@ $minBtn.Add_Click({ $window.WindowState = [System.Windows.WindowState]::Minimize
 $clearSubjectBtn.Add_Click({
     $subjectBox.Text = ""
     $subjectBox.SelectedIndex = -1
+    $subjectStatusBar.Visibility = [System.Windows.Visibility]::Collapsed
     $subjectBox.Focus()
 })
 
+# ---- 直播主／團體專屬詞庫查詢、背景抓取與管理視窗 ----
+$script:FetchProc   = $null
+$script:FetchTimer  = $null
+$script:HealthTimer = $null
+$statusMutedBrush   = New-FrozenBrush "#94A3B8"
+$statusOkBrush      = New-FrozenBrush "#6EE7B7"
+$statusInfoBrush    = New-FrozenBrush "#7DD3FC"
+$statusWarnBrush    = New-FrozenBrush "#FDE68A"
+
+function Get-SubjectSlug([string]$subject) {
+    $clean = ($subject -replace '[\x00-\x1f<>`"\\]+', ' ').Trim()
+    if ($clean.Length -gt 60) { $clean = $clean.Substring(0, 60) }
+    $safe = ($clean -replace '[^0-9A-Za-z\u4e00-\u9fff\uac00-\ud7a3\u3040-\u30ff_-]+', '_').Trim('_')
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    $bytes = [System.Text.Encoding]::UTF8.GetBytes($clean.ToLowerInvariant())
+    $hash = ([BitConverter]::ToString($sha.ComputeHash($bytes)) -replace '-', '').ToLowerInvariant().Substring(0, 8)
+    $sha.Dispose()
+    if ([string]::IsNullOrWhiteSpace($safe)) { return "subject_$hash" }
+    $prefix = if ($safe.Length -gt 32) { $safe.Substring(0, 32) } else { $safe }
+    return "${prefix}_${hash}"
+}
+
+function Get-SubjectGlossaryFile([string]$subject) {
+    $gdir = Join-Path $workDir "logs\glossaries"
+    return Join-Path $gdir ("$(Get-SubjectSlug $subject).json")
+}
+
+function Save-StreamerHistory([string]$subjectName) {
+    if ([string]::IsNullOrWhiteSpace($subjectName)) { return }
+    $updatedList = [System.Collections.Generic.List[string]]::new()
+    $updatedList.Add($subjectName)
+    foreach ($oldItem in $script:StreamerHistory) {
+        if ($oldItem -ne $subjectName -and $updatedList.Count -lt 15) {
+            $updatedList.Add($oldItem)
+        }
+    }
+    $script:StreamerHistory = $updatedList
+    $subjectBox.Items.Clear()
+    foreach ($item in $script:StreamerHistory) { [void]$subjectBox.Items.Add($item) }
+    $subjectBox.Text = $subjectName
+    $logDir = Split-Path -Parent $historyFile
+    if (-not (Test-Path -LiteralPath $logDir)) { New-Item -ItemType Directory -Path $logDir | Out-Null }
+    $jsonOut = ConvertTo-Json -InputObject @($updatedList) -Depth 2
+    [System.IO.File]::WriteAllText($historyFile, $jsonOut, (New-Object System.Text.UTF8Encoding $false))
+    Set-PrivateFileAcl $historyFile
+}
+
+function Update-SubjectGlossaryPreview([string]$subjectName) {
+    $clean = ($subjectName -replace '[\x00-\x1f<>`"\\]+', ' ').Trim()
+    if ([string]::IsNullOrWhiteSpace($clean)) {
+        $subjectStatusBar.Visibility = [System.Windows.Visibility]::Collapsed
+        return
+    }
+    $gpath = Get-SubjectGlossaryFile $clean
+    if (-not (Test-Path -LiteralPath $gpath)) {
+        $subjectStatusText.Text = "💡 尚未建立「$clean」詞庫：按右側「🌐 抓取關鍵字」立即預抓，或啟動翻譯時自動抓取。"
+        $subjectStatusText.Foreground = $statusMutedBrush
+        $subjectStatusBar.Visibility = [System.Windows.Visibility]::Visible
+        return
+    }
+    try {
+        $g = [System.IO.File]::ReadAllText($gpath, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
+        $props = @($g.terms.PSObject.Properties)
+        $cnt = $props.Count
+        $preview = ($props | Select-Object -First 6 | ForEach-Object { "$($_.Name)→$($_.Value)" }) -join " · "
+        $sumNote = if ($g.summary) { "`n📖 $($g.summary)" } else { "" }
+        $subjectStatusText.Text = "✨ 已就緒「$clean」專屬詞庫（$cnt 組）：$preview$sumNote"
+        $subjectStatusText.Foreground = $statusOkBrush
+        $subjectStatusBar.Visibility = [System.Windows.Visibility]::Visible
+    } catch {
+        $subjectStatusBar.Visibility = [System.Windows.Visibility]::Collapsed
+    }
+}
+
+$subjectBox.Add_SelectionChanged({
+    if ($null -ne $subjectBox.SelectedItem) {
+        Update-SubjectGlossaryPreview ([string]$subjectBox.SelectedItem)
+    }
+})
+
+$subjectBox.Add_LostFocus({
+    Update-SubjectGlossaryPreview $subjectBox.Text
+})
+
+function Start-GlossaryFetch([switch]$ForceRefresh) {
+    $subj = ($subjectBox.Text -replace '[\x00-\x1f<>`"\\]+', ' ').Trim()
+    if ([string]::IsNullOrWhiteSpace($subj)) {
+        [System.Windows.MessageBox]::Show("請先在「直播主 / 團體」輸入框填入名稱（例如 NMIXX、吳海媛、星街彗星）。", "抓取關鍵字", "OK", "Information") | Out-Null
+        $subjectBox.Focus()
+        return
+    }
+    if ($subj.Length -gt 60) { $subj = $subj.Substring(0, 60) }
+    if ($null -ne $script:FetchProc -and -not $script:FetchProc.HasExited) { return }
+
+    Save-StreamerHistory $subj
+
+    $selectedLang = ""
+    foreach ($opt in @($optKo, $optJa, $optEn, $optAuto)) {
+        if ($opt.IsChecked -eq $true) { $selectedLang = [string]$opt.Tag; break }
+    }
+    $llmSel = $modelBox.SelectedItem
+    $llmVal = if ($llmSel -and $llmSel.Tag) { [string]$llmSel.Tag } else { "qwen2.5:7b" }
+
+    $fetchGlossaryBtn.IsEnabled = $false
+    $fetchGlossaryBtn.Content = "⏳ 抓取中..."
+    $subjectStatusText.Text = "🌐 正在並行搜尋 Wikipedia / Wikidata / 網頁並由 Ollama ($llmVal) 萃取「$subj」關鍵字..."
+    $subjectStatusText.Foreground = $statusInfoBrush
+    $subjectStatusBar.Visibility = [System.Windows.Visibility]::Visible
+
+    $pyExe = Join-Path $workDir ".venv\Scripts\python.exe"
+    $gScript = Join-Path $workDir "python-pipeline\subject_glossary.py"
+    $logDir = Join-Path $workDir "logs"
+    if (-not (Test-Path -LiteralPath $logDir)) { New-Item -ItemType Directory -Path $logDir | Out-Null }
+
+    $argsList = @(
+        "-u", "-X", "utf8", (Format-WinArg $gScript),
+        "--subject", (Format-WinArg $subj),
+        "--lang", (Format-WinArg $selectedLang),
+        "--llm", (Format-WinArg $llmVal),
+        "--json-out"
+    )
+    if ($ForceRefresh) { $argsList += "--refresh" }
+
+    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    $psi.FileName = $pyExe
+    $psi.Arguments = ($argsList -join " ")
+    $psi.WorkingDirectory = $workDir
+    $psi.UseShellExecute = $false
+    $psi.CreateNoWindow = $true
+    $psi.RedirectStandardOutput = $true
+    $psi.RedirectStandardError = $true
+    $psi.StandardOutputEncoding = [System.Text.Encoding]::UTF8
+    $psi.StandardErrorEncoding = [System.Text.Encoding]::UTF8
+    $psi.EnvironmentVariables["PYTHONIOENCODING"] = "utf-8"
+    $psi.EnvironmentVariables["PYTHONUTF8"] = "1"
+
+    $proc = New-Object System.Diagnostics.Process
+    $proc.StartInfo = $psi
+    [void]$proc.Start()
+    $script:FetchProc = $proc
+    $script:FetchOutTask = $proc.StandardOutput.ReadToEndAsync()
+    $script:FetchErrTask = $proc.StandardError.ReadToEndAsync()
+    $script:FetchSubject = $subj
+
+    if ($null -eq $script:FetchTimer) {
+        $script:FetchTimer = New-Object System.Windows.Threading.DispatcherTimer
+        $script:FetchTimer.Interval = [TimeSpan]::FromMilliseconds(220)
+        $script:FetchTimer.Add_Tick({
+            if ($null -eq $script:FetchProc -or -not $script:FetchProc.HasExited) { return }
+            $script:FetchTimer.Stop()
+            $exitCode = $script:FetchProc.ExitCode
+            $outTxt = try { $script:FetchOutTask.GetAwaiter().GetResult() } catch { "" }
+            $errTxt = try { $script:FetchErrTask.GetAwaiter().GetResult() } catch { "" }
+            $script:FetchProc.Dispose()
+            $script:FetchProc = $null
+            $fetchGlossaryBtn.IsEnabled = $true
+            $fetchGlossaryBtn.Content = "🌐 抓取關鍵字"
+
+            if ($exitCode -eq 0 -and -not [string]::IsNullOrWhiteSpace($outTxt)) {
+                try {
+                    $res = $outTxt | ConvertFrom-Json
+                    $cnt = if ($res.terms) { @($res.terms.PSObject.Properties).Count } else { 0 }
+                    if ($cnt -gt 0) {
+                        Update-SubjectGlossaryPreview $script:FetchSubject
+                        return
+                    }
+                } catch {}
+            }
+            $msg = if (-not [string]::IsNullOrWhiteSpace($errTxt)) { ($errTxt.Trim() -split "`r?`n")[0] } else { "查無公開資料或網路／Ollama 連線失敗" }
+            $subjectStatusText.Text = "⚠ 無法取得「$($script:FetchSubject)」詞庫：$msg"
+            $subjectStatusText.Foreground = $statusWarnBrush
+            $subjectStatusBar.Visibility = [System.Windows.Visibility]::Visible
+        })
+    }
+    $script:FetchTimer.Start()
+}
+
+$fetchGlossaryBtn.Add_Click({
+    Start-GlossaryFetch -ForceRefresh
+})
+
+function Show-SubjectGlossaryDialog {
+    $subj = ($subjectBox.Text -replace '[\x00-\x1f<>`"\\]+', ' ').Trim()
+    if ([string]::IsNullOrWhiteSpace($subj)) {
+        [System.Windows.MessageBox]::Show("請先輸入或選擇一個直播主／團體名稱，再檢視其專屬詞庫。", "專屬關鍵字詞庫", "OK", "Information") | Out-Null
+        return
+    }
+    $gpath = Get-SubjectGlossaryFile $subj
+    $termsMap = [ordered]@{}
+    $summaryStr = ""
+    $updatedAt = "尚未抓取"
+    if (Test-Path -LiteralPath $gpath) {
+        try {
+            $g = [System.IO.File]::ReadAllText($gpath, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
+            $summaryStr = [string]$g.summary
+            if ($g.updatedAt) { $updatedAt = [string]$g.updatedAt }
+            foreach ($p in $g.terms.PSObject.Properties) {
+                $termsMap[[string]$p.Name] = [string]$p.Value
+            }
+        } catch {}
+    }
+
+    [xml]$dlgXaml = @"
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="專屬翻譯關鍵字詞庫"
+        Width="540" Height="480"
+        WindowStartupLocation="CenterOwner"
+        Background="#101529"
+        ResizeMode="CanResize">
+    <Grid Margin="18">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <StackPanel Grid.Row="0" Margin="0,0,0,10">
+            <TextBlock x:Name="DlgTitle" Foreground="#F8FAFC" FontFamily="Microsoft JhengHei UI" FontSize="16" FontWeight="Bold"/>
+            <TextBlock x:Name="DlgSub" Foreground="#94A7C4" FontFamily="Microsoft JhengHei UI" FontSize="11.5" TextWrapping="Wrap" Margin="0,3,0,0"/>
+        </StackPanel>
+
+        <Grid Grid.Row="1" Margin="0,0,0,8">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="8"/>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="8"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <TextBox x:Name="NewKeyBox" Grid.Column="0" Height="28" Padding="6,4" Background="#161D32" Foreground="#F8FAFC" BorderBrush="#36466B" FontFamily="Microsoft JhengHei UI" FontSize="12" ToolTip="輸入原文關鍵字（如 오해원、엔써）"/>
+            <TextBox x:Name="NewValBox" Grid.Column="2" Height="28" Padding="6,4" Background="#161D32" Foreground="#F8FAFC" BorderBrush="#36466B" FontFamily="Microsoft JhengHei UI" FontSize="12" ToolTip="輸入台灣繁體中文譯名（如 吳海媛、NSWER）"/>
+            <Button x:Name="AddTermBtn" Grid.Column="4" Content="＋ 新增 / 更新" Padding="10,4" Background="#0284C7" Foreground="#FFFFFF" BorderThickness="0" FontFamily="Microsoft JhengHei UI" FontSize="11.5" FontWeight="Bold" Cursor="Hand"/>
+        </Grid>
+
+        <ListBox x:Name="TermList" Grid.Row="2" Background="#141B30" Foreground="#E2E8F0" BorderBrush="#2D3B5B" FontFamily="Microsoft JhengHei UI" FontSize="12.5" Padding="4"/>
+
+        <TextBlock Grid.Row="3" Text="上方左側填原文（韓/日/英）、右側填繁中譯名；Whisper 辨識與 Ollama 翻譯都會自動套用此詞庫。" Foreground="#94A3B8" FontFamily="Microsoft JhengHei UI" FontSize="10.5" Margin="0,8,0,10"/>
+
+        <Grid Grid.Row="4">
+            <Button x:Name="DelTermBtn" Content="🗑 刪除選取" HorizontalAlignment="Left" Padding="11,6" Background="#3B1D2A" Foreground="#FCA5A5" BorderBrush="#7F1D1D" BorderThickness="1" FontFamily="Microsoft JhengHei UI" FontSize="11.5" Cursor="Hand"/>
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button x:Name="SaveTermsBtn" Content="💾 儲存並關閉" Padding="14,6" Margin="0,0,8,0" Background="#059669" Foreground="#FFFFFF" BorderThickness="0" FontFamily="Microsoft JhengHei UI" FontSize="12" FontWeight="Bold" Cursor="Hand"/>
+                <Button x:Name="CancelDlgBtn" Content="關閉" Padding="12,6" Background="#222D47" Foreground="#CBD5E1" BorderBrush="#37486B" BorderThickness="1" FontFamily="Microsoft JhengHei UI" FontSize="12" Cursor="Hand"/>
+            </StackPanel>
+        </Grid>
+    </Grid>
+</Window>
+"@
+    $dlg = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $dlgXaml))
+    $dlg.Owner = $window
+    $dlgTitle     = $dlg.FindName("DlgTitle")
+    $dlgSub       = $dlg.FindName("DlgSub")
+    $newKeyBox    = $dlg.FindName("NewKeyBox")
+    $newValBox    = $dlg.FindName("NewValBox")
+    $addTermBtn   = $dlg.FindName("AddTermBtn")
+    $termList     = $dlg.FindName("TermList")
+    $delTermBtn   = $dlg.FindName("DelTermBtn")
+    $saveTermsBtn = $dlg.FindName("SaveTermsBtn")
+    $cancelDlgBtn = $dlg.FindName("CancelDlgBtn")
+
+    $dlgTitle.Text = "✨ 「$subj」專屬翻譯關鍵字（共 $($termsMap.Count) 組）"
+    $dlgSub.Text = if ($summaryStr) { "$summaryStr  ·  更新於 $updatedAt" } else { "更新時間：$updatedAt（可點主畫面「🌐 抓取關鍵字」由網路＋Ollama 自動產生）" }
+
+    $refreshList = {
+        $termList.Items.Clear()
+        foreach ($k in $termsMap.Keys) {
+            [void]$termList.Items.Add("$k  →  $($termsMap[$k])")
+        }
+        $dlgTitle.Text = "✨ 「$subj」專屬翻譯關鍵字（共 $($termsMap.Count) 組）"
+    }
+    & $refreshList
+
+    $addTermBtn.Add_Click({
+        $k = ($newKeyBox.Text -replace '[\x00-\x1f<>`"\\]+', ' ').Trim()
+        $v = ($newValBox.Text -replace '[\x00-\x1f<>`"\\]+', ' ').Trim()
+        if ([string]::IsNullOrWhiteSpace($k) -or [string]::IsNullOrWhiteSpace($v)) { return }
+        $termsMap[$k] = $v
+        $newKeyBox.Text = ""
+        $newValBox.Text = ""
+        & $refreshList
+    })
+
+    $delTermBtn.Add_Click({
+        if ($termList.SelectedIndex -lt 0) { return }
+        $selText = [string]$termList.SelectedItem
+        $k = ($selText -split "  →  ", 2)[0]
+        if ($termsMap.Contains($k)) { $termsMap.Remove($k) }
+        & $refreshList
+    })
+
+    $saveTermsBtn.Add_Click({
+        $gdir = Split-Path -Parent $gpath
+        if (-not (Test-Path -LiteralPath $gdir)) { New-Item -ItemType Directory -Path $gdir | Out-Null }
+        $curLang = "auto"
+        foreach ($opt in @($optKo, $optJa, $optEn, $optAuto)) {
+            if ($opt.IsChecked -eq $true -and -not [string]::IsNullOrWhiteSpace([string]$opt.Tag)) {
+                $curLang = [string]$opt.Tag
+                break
+            }
+        }
+        $outObj = @{
+            subject   = $subj
+            lang      = $curLang
+            updatedAt = (Get-Date -Format "yyyy-MM-dd HH:mm:ss")
+            sources   = @("manual/cached")
+            summary   = $summaryStr
+            terms     = $termsMap
+        }
+        [System.IO.File]::WriteAllText($gpath, (ConvertTo-Json $outObj -Depth 3), (New-Object System.Text.UTF8Encoding $false))
+        Set-PrivateFileAcl $gpath
+        Update-SubjectGlossaryPreview $subj
+        $dlg.Close()
+    })
+
+    $cancelDlgBtn.Add_Click({ $dlg.Close() })
+    $null = $dlg.ShowDialog()
+}
+
+$viewGlossaryBtn.Add_Click({
+    Show-SubjectGlossaryDialog
+})
+
+$clearKeyBtn.Add_Click({
+    $apiKeyBox.Password = ""
+    $asrVal = if ($asrModelBox.SelectedItem -and $asrModelBox.SelectedItem.Tag) { [string]$asrModelBox.SelectedItem.Tag } else { "large-v3-turbo" }
+    $llmVal = if ($modelBox.SelectedItem -and $modelBox.SelectedItem.Tag) { [string]$modelBox.SelectedItem.Tag } else { "qwen2.5:7b" }
+    $perfVal = if ($perfModeBox.SelectedItem -and $perfModeBox.SelectedItem.Tag) { [string]$perfModeBox.SelectedItem.Tag } else { "balanced" }
+    $cloudVal = if ($cloudModelBox.SelectedItem -and $cloudModelBox.SelectedItem.Tag) { [string]$cloudModelBox.SelectedItem.Tag } else { "gpt-4o-mini" }
+    $langVal = "ko"
+    foreach ($opt in @($optKo, $optJa, $optEn, $optAuto)) { if ($opt.IsChecked -eq $true) { $langVal = [string]$opt.Tag; break } }
+    Save-AppConfig "" $cloudVal $asrVal $llmVal $perfVal $langVal ([bool]$privacyModeChk.IsChecked)
+})
+
 function Stop-TranslationEngine {
+    if ($null -ne $script:HealthTimer) {
+        try { $script:HealthTimer.Stop() } catch {}
+    }
+    foreach ($sub in $script:EventSubs) {
+        try { Unregister-Event -SubscriptionId $sub.Id -ErrorAction SilentlyContinue } catch {}
+    }
+    $script:EventSubs = @()
+
     if ($null -ne $script:PythonProc) {
         try {
             if (-not $script:PythonProc.HasExited) { $script:PythonProc.Kill() }
@@ -380,11 +1272,32 @@ function Stop-TranslationEngine {
         } catch {}
         $script:OverlayProc = $null
     }
+    # 停止時清除暫存字幕檔，避免最後辨識內容殘留於磁碟
+    $liveSubFile = Join-Path $workDir "windows-client\live-sub.json"
+    Remove-Item -LiteralPath $liveSubFile -Force -ErrorAction SilentlyContinue
+
     $toggleBtn.Content = "▶ 啟動即時翻譯"
-    $toggleBtn.Background = [System.Windows.Media.BrushConverter]::new().ConvertFromString("#0284C7")
-    $statusBadge.Background = [System.Windows.Media.BrushConverter]::new().ConvertFromString("#1E293B")
+    $toggleBtn.Background = $ctaStartBrush
+    $statusBadge.Background = $badgeIdleBg
+    $statusBadge.BorderBrush = $badgeIdleBorder
+    $statusDot.Background = $badgeIdleDot
+    $statusDot.BeginAnimation([System.Windows.UIElement]::OpacityProperty, $null)
+    $statusDot.Opacity = 1.0
     $statusBadgeText.Text = "待機中"
-    $statusBadgeText.Foreground = [System.Windows.Media.BrushConverter]::new().ConvertFromString("#94A3B8")
+    $statusBadgeText.Foreground = $badgeIdleText
+}
+
+function Stop-GlossaryFetchProcess {
+    if ($null -ne $script:FetchTimer) {
+        try { $script:FetchTimer.Stop() } catch {}
+    }
+    if ($null -ne $script:FetchProc) {
+        try {
+            if (-not $script:FetchProc.HasExited) { $script:FetchProc.Kill() }
+            $script:FetchProc.Dispose()
+        } catch {}
+        $script:FetchProc = $null
+    }
 }
 
 function Start-TranslationEngine {
@@ -401,56 +1314,63 @@ function Start-TranslationEngine {
         }
     }
 
+    $asrSel = $asrModelBox.SelectedItem
+    $asrModelVal = if ($asrSel -and $asrSel.Tag) { [string]$asrSel.Tag } else { "large-v3-turbo" }
+
     $selectedItem = $modelBox.SelectedItem
     $llmModel = if ($selectedItem -and $selectedItem.Tag) { [string]$selectedItem.Tag } else { "qwen2.5:7b" }
-    $subjectName = $subjectBox.Text.Trim()
+
+    $perfSel = $perfModeBox.SelectedItem
+    $perfModeVal = if ($perfSel -and $perfSel.Tag) { [string]$perfSel.Tag } else { "balanced" }
+
+    $subjectName = ($subjectBox.Text -replace '[\x00-\x1f<>`"\\]+', ' ').Trim()
+    if ($subjectName.Length -gt 60) { $subjectName = $subjectName.Substring(0, 60) }
 
     # 更新直播主歷史紀錄
-    if (-not [string]::IsNullOrWhiteSpace($subjectName)) {
-        $updatedList = [System.Collections.Generic.List[string]]::new()
-        $updatedList.Add($subjectName)
-        foreach ($oldItem in $script:StreamerHistory) {
-            if ($oldItem -ne $subjectName -and $updatedList.Count -lt 15) {
-                $updatedList.Add($oldItem)
-            }
-        }
-        $script:StreamerHistory = $updatedList
-        $subjectBox.Items.Clear()
-        foreach ($item in $script:StreamerHistory) { [void]$subjectBox.Items.Add($item) }
-        $subjectBox.Text = $subjectName
-        $jsonOut = ConvertTo-Json -InputObject @($updatedList) -Depth 2
-        [System.IO.File]::WriteAllText($historyFile, $jsonOut, (New-Object System.Text.UTF8Encoding $false))
-    }
+    Save-StreamerHistory $subjectName
 
     # 1. 無黑框啟動桌面置頂字幕視窗 (overlay.ps1)
     $ovPath = Join-Path $workDir "windows-client\overlay.ps1"
-    $script:OverlayProc = Start-Process -FilePath "powershell.exe" -ArgumentList "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$ovPath`"" -WorkingDirectory $workDir -PassThru
+    $script:OverlayProc = Start-Process -FilePath "powershell.exe" -ArgumentList "-STA -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$ovPath`"" -WorkingDirectory $workDir -PassThru
 
-    # 2. 無黑框背景啟動 Python 語音翻譯管線，並將輸出寫入 runtime.log
+    # 2. 無黑框背景啟動 Python 語音翻譯管線，金鑰僅經由子程序環境變數傳遞（絕不出現於命令列）
     $pyExe = Join-Path $workDir ".venv\Scripts\python.exe"
     $pyScript = Join-Path $workDir "python-pipeline\live_translator.py"
 
-        $apiKeyVal = $apiKeyBox.Password.Trim()
+    $apiKeyVal = $apiKeyBox.Password.Trim()
     $cloudSel = $cloudModelBox.SelectedItem
-    $cloudModelVal = if ($cloudSel -and $cloudSel.Tag) { [string]$cloudSel.Tag } else { "gemini-3-flash-preview" }
-    try {
-        $cfgJson = ConvertTo-Json -InputObject @{ apiKey = $apiKeyVal; cloudModel = $cloudModelVal } -Depth 2
-        [System.IO.File]::WriteAllText($configFile, $cfgJson, (New-Object System.Text.UTF8Encoding $false))
-    } catch {}
+    $cloudModelVal = if ($cloudSel -and $cloudSel.Tag) { [string]$cloudSel.Tag } else { "gemini-2.0-flash" }
+    $privacyVal = [bool]$privacyModeChk.IsChecked
 
-    $pyArgsList = @("-u", "-X", "utf8", "`"$pyScript`"", "--llm", $llmModel)
-    $pyArgsList += @("--cloud-model", $cloudModelVal)
-    if (-not [string]::IsNullOrWhiteSpace($apiKeyVal)) {
-        $pyArgsList += @("--api-key", "`"$apiKeyVal`"")
+    Save-AppConfig $apiKeyVal $cloudModelVal $asrModelVal $llmModel $perfModeVal $selectedLang $privacyVal
+
+    $pyArgsList = @(
+        "-u", "-X", "utf8", (Format-WinArg $pyScript),
+        "--asr-model", (Format-WinArg $asrModelVal),
+        "--llm", (Format-WinArg $llmModel),
+        "--cloud-model", (Format-WinArg $cloudModelVal)
+    )
+
+    if ($perfModeVal -eq "turbo") {
+        $pyArgsList += @("--asr-beam", "1", "--interim-interval", "0", "--no-refine")
+    } elseif ($perfModeVal -eq "accurate") {
+        $pyArgsList += @("--asr-beam", "3", "--interim-interval", "0.6")
+    } else {
+        $pyArgsList += @("--asr-beam", "2", "--interim-interval", "0.5")
+    }
+
+    if ($privacyVal) {
+        $pyArgsList += "--no-save-transcript"
     }
     if (-not [string]::IsNullOrWhiteSpace($selectedLang)) {
-        $pyArgsList += @("--lang", $selectedLang)
+        $pyArgsList += @("--lang", (Format-WinArg $selectedLang))
     }
     if (-not [string]::IsNullOrWhiteSpace($subjectName)) {
-        $pyArgsList += @("--subject", "`"$subjectName`"")
+        $pyArgsList += @("--subject", (Format-WinArg $subjectName))
     }
 
-    [System.IO.File]::WriteAllText($script:RuntimeLog, "=== 啟動時間: $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') ===`r`n", (New-Object System.Text.UTF8Encoding $false))
+    [System.IO.File]::WriteAllText($script:RuntimeLog, "=== 啟動時間: $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') | 模式: $perfModeVal | 隱私無痕: $privacyVal ===`r`n", (New-Object System.Text.UTF8Encoding $false))
+    Set-PrivateFileAcl $script:RuntimeLog
 
     $psi = New-Object System.Diagnostics.ProcessStartInfo
     $psi.FileName = $pyExe
@@ -464,23 +1384,29 @@ function Start-TranslationEngine {
     $psi.StandardErrorEncoding = [System.Text.Encoding]::UTF8
     $psi.EnvironmentVariables["PYTHONIOENCODING"] = "utf-8"
     $psi.EnvironmentVariables["PYTHONUTF8"] = "1"
+    if (-not [string]::IsNullOrWhiteSpace($apiKeyVal)) {
+        $psi.EnvironmentVariables["ONLINE_AI_API_KEY"] = $apiKeyVal
+    } elseif ($psi.EnvironmentVariables.ContainsKey("ONLINE_AI_API_KEY")) {
+        $psi.EnvironmentVariables.Remove("ONLINE_AI_API_KEY")
+    }
 
     $proc = New-Object System.Diagnostics.Process
     $proc.StartInfo = $psi
     $proc.EnableRaisingEvents = $true
 
-    $logPathCopy = $script:RuntimeLog
     $appendBlock = {
-        param($sender, $e)
-        if (-not [string]::IsNullOrEmpty($e.Data)) {
+        $data = $EventArgs.Data
+        $targetLog = $Event.MessageData
+        if (-not [string]::IsNullOrEmpty($data) -and -not [string]::IsNullOrEmpty($targetLog)) {
             try {
-                [System.IO.File]::AppendAllText($using:logPathCopy, $e.Data + "`r`n", (New-Object System.Text.UTF8Encoding $false))
+                [System.IO.File]::AppendAllText($targetLog, $data + "`r`n", (New-Object System.Text.UTF8Encoding $false))
             } catch {}
         }
     }
 
-    Register-ObjectEvent -InputObject $proc -EventName "OutputDataReceived" -Action $appendBlock | Out-Null
-    Register-ObjectEvent -InputObject $proc -EventName "ErrorDataReceived" -Action $appendBlock | Out-Null
+    $subOut = Register-ObjectEvent -InputObject $proc -EventName "OutputDataReceived" -MessageData $script:RuntimeLog -Action $appendBlock
+    $subErr = Register-ObjectEvent -InputObject $proc -EventName "ErrorDataReceived" -MessageData $script:RuntimeLog -Action $appendBlock
+    $script:EventSubs = @($subOut, $subErr)
 
     [void]$proc.Start()
     $proc.BeginOutputReadLine()
@@ -488,10 +1414,25 @@ function Start-TranslationEngine {
     $script:PythonProc = $proc
 
     $toggleBtn.Content = "⏹ 停止翻譯"
-    $toggleBtn.Background = [System.Windows.Media.BrushConverter]::new().ConvertFromString("#DC2626")
-    $statusBadge.Background = [System.Windows.Media.BrushConverter]::new().ConvertFromString("#064E3B")
-    $statusBadgeText.Text = "運行中"
-    $statusBadgeText.Foreground = [System.Windows.Media.BrushConverter]::new().ConvertFromString("#34D399")
+    $toggleBtn.Background = $ctaStopBrush
+    $statusBadge.Background = $badgeRunBg
+    $statusBadge.BorderBrush = $badgeRunBorder
+    $statusDot.Background = $badgeRunDot
+    $statusDot.BeginAnimation([System.Windows.UIElement]::OpacityProperty, $pulseAnim)
+    $statusBadgeText.Text = "LIVE 運行中"
+    $statusBadgeText.Foreground = $badgeRunText
+
+    # 監控背景管線健康狀態：若 Python 異常退出，自動還原按鈕與狀態燈避免誤判仍在運行
+    if ($null -eq $script:HealthTimer) {
+        $script:HealthTimer = New-Object System.Windows.Threading.DispatcherTimer
+        $script:HealthTimer.Interval = [TimeSpan]::FromMilliseconds(1000)
+        $script:HealthTimer.Add_Tick({
+            if ($null -ne $script:PythonProc -and $script:PythonProc.HasExited) {
+                Stop-TranslationEngine
+            }
+        })
+    }
+    $script:HealthTimer.Start()
 }
 
 $toggleBtn.Add_Click({
@@ -560,11 +1501,13 @@ $clearLogsBtn.Add_Click({
 })
 
 $closeBtn.Add_Click({
+    Stop-GlossaryFetchProcess
     Stop-TranslationEngine
     $window.Close()
 })
 
 $window.Add_Closed({
+    Stop-GlossaryFetchProcess
     Stop-TranslationEngine
 })
 
@@ -575,15 +1518,15 @@ $window.Add_KeyDown({
         return
     }
     switch ($e.Key) {
-        ([System.Windows.Input.Key]::D1)    { $optKo.IsChecked = $true }
+        ([System.Windows.Input.Key]::D1)      { $optKo.IsChecked = $true }
         ([System.Windows.Input.Key]::NumPad1) { $optKo.IsChecked = $true }
-        ([System.Windows.Input.Key]::D2)    { $optJa.IsChecked = $true }
+        ([System.Windows.Input.Key]::D2)      { $optJa.IsChecked = $true }
         ([System.Windows.Input.Key]::NumPad2) { $optJa.IsChecked = $true }
-        ([System.Windows.Input.Key]::D3)    { $optEn.IsChecked = $true }
+        ([System.Windows.Input.Key]::D3)      { $optEn.IsChecked = $true }
         ([System.Windows.Input.Key]::NumPad3) { $optEn.IsChecked = $true }
-        ([System.Windows.Input.Key]::D4)    { $optAuto.IsChecked = $true }
+        ([System.Windows.Input.Key]::D4)      { $optAuto.IsChecked = $true }
         ([System.Windows.Input.Key]::NumPad4) { $optAuto.IsChecked = $true }
-        ([System.Windows.Input.Key]::Enter) { Start-TranslationEngine }
+        ([System.Windows.Input.Key]::Enter)   { Start-TranslationEngine }
     }
 })
 

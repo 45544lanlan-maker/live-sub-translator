@@ -4,10 +4,10 @@
       -> 以原子寫入方式更新 windows-client/live-sub.json 供字幕視窗輪詢。
 """
 import argparse
+import atexit
 import concurrent.futures
 import difflib
 import glob
-import html
 import json
 import os
 import queue
@@ -19,6 +19,23 @@ import time
 from collections import OrderedDict, deque, namedtuple
 from datetime import datetime
 from pathlib import Path
+
+_THIS_DIR = Path(__file__).resolve().parent
+PROJECT_ROOT = _THIS_DIR.parent
+if str(_THIS_DIR) not in sys.path:
+    sys.path.insert(0, str(_THIS_DIR))
+
+from security import (
+    redact_secrets,
+    restrict_file_acl_windows,
+    sanitize_subject,
+    validate_asr_model,
+    validate_https_api_url,
+    validate_ollama_url,
+    validate_workspace_path,
+    write_security_audit,
+)
+from subject_glossary import get_or_fetch_subject_glossary
 
 # 自動掛載虛擬環境中的 NVIDIA CUDA 12 DLL
 if os.name == "nt":
@@ -213,8 +230,9 @@ CUSTOM_GLOSSARY = {
     "킹받네": "超惹火",
     "오히려 좋아": "反而更好",
 }
-# 由 --subject 聯網取得的詞庫（優先於上方預設詞庫）
+# 由 --subject 聯網取得的詞庫與主題簡介（優先於上方預設詞庫）
 SUBJECT_GLOSSARY = {}
+SUBJECT_INFO = {"subject": "", "summary": ""}
 
 _GLOSS_RE = {}
 
@@ -242,135 +260,7 @@ def select_glossary(*texts, limit: int = 12) -> list:
 
 
 # ==============================================================================
-# 聯網詞庫（--subject）
-# ==============================================================================
-_BROWSER_HEADERS = {
-    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
-}
-
-
-def _wiki_snippets(wl: str, subject: str) -> list:
-    out = []
-    try:
-        search_resp = WEB_HTTP.get(
-            f"https://{wl}.wikipedia.org/w/api.php",
-            params={"action": "query", "list": "search", "srsearch": subject, "srlimit": 2, "format": "json"},
-            headers=_BROWSER_HEADERS,
-            timeout=6,
-        )
-        hits = search_resp.json().get("query", {}).get("search", [])
-        if not hits:
-            return out
-        title = hits[0]["title"]
-        detail_resp = WEB_HTTP.get(
-            f"https://{wl}.wikipedia.org/w/api.php",
-            params={
-                "action": "query", "prop": "extracts|langlinks", "exintro": 1, "explaintext": 1,
-                "lllang": "zh", "redirects": 1, "titles": title, "format": "json",
-            },
-            headers=_BROWSER_HEADERS,
-            timeout=6,
-        )
-        for page in detail_resp.json().get("query", {}).get("pages", {}).values():
-            extract = (page.get("extract") or "").strip()
-            llinks = page.get("langlinks") or []
-            zh_title = llinks[0].get("*") if llinks else ""
-            if zh_title:
-                out.append(f"[{wl.upper()} Wiki 官方中文名] {title} -> {zh_title}")
-            if extract:
-                out.append(f"[{wl.upper()} Wiki 簡介] {extract[:600]}")
-    except Exception:
-        pass
-    return out
-
-
-def _ddg_snippets(query: str) -> list:
-    try:
-        resp = WEB_HTTP.post("https://lite.duckduckgo.com/lite/", data={"q": query}, headers=_BROWSER_HEADERS, timeout=7)
-        if resp.status_code != 200:
-            return []
-        page = resp.text
-        titles = re.findall(r"class=['\"]result-link['\"][^>]*>(.*?)</a>", page, re.S)
-        snippets = re.findall(r"class=['\"]result-snippet['\"][^>]*>(.*?)</td>", page, re.S)
-        items = []
-        for raw in titles + snippets:
-            txt = html.unescape(re.sub(r"<[^>]+>", " ", raw))
-            txt = re.sub(r"\s+", " ", txt).strip()
-            if txt:
-                items.append(txt)
-        if items:  # 只取搜尋結果標題與摘要，避免把導覽列、CSS 之類雜訊餵給 LLM
-            return [f"[搜尋摘要: {query}] " + " | ".join(items)[:1100]]
-        clean_txt = re.sub(r"<[^>]+>", " ", page)
-        clean_txt = re.sub(r"\s+", " ", clean_txt).strip()
-        return [f"[搜尋摘要: {query}] {clean_txt[:600]}"] if clean_txt else []
-    except Exception:
-        return []
-
-
-def fetch_subject_glossary(subject: str, lang: str, ollama_url: str, model: str) -> dict:
-    """聯網搜尋直播主／團體的官方譯名、綽號、口頭禪，並由本機 LLM 萃取為對照詞庫。"""
-    subject = subject.strip()
-    if not subject:
-        return {}
-
-    wiki_langs = []
-    for l in [lang, "ko", "ja", "en", "zh"]:
-        if l in ("ko", "ja", "en", "zh") and l not in wiki_langs:
-            wiki_langs.append(l)
-
-    if lang == "ko":
-        queries = [f"{subject} 별명 유행어 나무위키", f"{subject} 방송 게임 멤버"]
-    elif lang == "ja":
-        queries = [f"{subject} 愛称 語録 配信", f"{subject} メンバー ゲーム"]
-    else:
-        queries = [f"{subject} streamer nicknames catchphrases", f"{subject} 實況主 綽號 梗"]
-
-    # 所有查詢同時發出（原本是逐一等待，最壞要等數十秒）
-    collected = []
-    with concurrent.futures.ThreadPoolExecutor(max_workers=5) as pool:
-        futs = [pool.submit(_wiki_snippets, wl, subject) for wl in wiki_langs[:3]]
-        futs += [pool.submit(_ddg_snippets, q) for q in queries]
-        for fut in futs:
-            try:
-                collected.extend(fut.result(timeout=14))
-            except Exception:
-                continue
-
-    if not collected:
-        return {}
-
-    raw_context = "\n".join(collected)[:3500]
-    extract_prompt = (
-        f"你現在要為即時語音字幕系統建立「{subject}」的專屬詞庫。\n"
-        "請根據以下網路搜尋資料，萃取出 15 到 25 個在觀看此實況主／團體直播時最常出現的關鍵字，"
-        "包含：本名與藝名、粉絲綽號、團體成員名、粉絲名、招牌口頭禪／流行梗、常玩的遊戲或專屬企劃名稱。\n"
-        "輸出格式必須為純 JSON 物件（Key 為直播中的原文詞彙，Value 為對應的台灣繁體中文譯名或應保留的英文原名）。\n"
-        "只輸出合法 JSON，不要加任何 markdown 標記或解釋文字。\n\n"
-        f"【搜尋資料】\n{raw_context}"
-    )
-    try:
-        content = ollama_chat(
-            ollama_url, model,
-            [{"role": "user", "content": extract_prompt}],
-            {"temperature": 0.1, "num_predict": 500, "num_ctx": 3072},
-            stream=False, json_mode=True, timeout=(5, 45),
-        ).strip()
-        parsed = json.loads(content)
-        if isinstance(parsed, dict):
-            result = {}
-            for k, v in parsed.items():
-                ks = str(k).strip()
-                vs = to_tw(str(v).strip())
-                if 1 <= len(ks) <= 25 and 1 <= len(vs) <= 25:
-                    result[ks] = vs
-            return result
-    except Exception as ex:
-        print(f"[警告] 聯網詞庫萃取失敗（將沿用預設詞庫）: {ex}")
-    return {}
-
-
-# ==============================================================================
-# 句子判斷與過濾
+# 句子判斷與過濾（預編譯正規表達式，避免每個音訊區塊重複編譯）
 # ==============================================================================
 TERMINAL_PUNCT = (".", "?", "!", "。", "？", "！")
 KO_ENDINGS = (
@@ -383,6 +273,17 @@ JA_ENDINGS = (
     "ね", "よ", "よね", "か", "な", "わ", "ぞ", "ぜ", "かな",
 )
 _PUNCT_RE = r"[\s.,?!。？！、~～♪♫\[\]()（）\"'「」『』…]+"
+_PUNCT_RE_OBJ = re.compile(_PUNCT_RE)
+_TRAILING_QUOTE_RE = re.compile(r'["\'」』）\)]+$')
+_SENT_SPLIT_RE = re.compile(r"(?<=[.?!。？！])\s*")
+_HALLUCINATION_RE = re.compile(
+    r"(?:시청해\s*주셔서\s*감사합니다|구독과\s*좋아요|(?:MBC|KBS|SBS)\s*뉴스|자막\s*제공|번역\s*제공|"
+    r"thank\s*you\s*for\s*watching|thanks\s*for\s*watching|subtitles?\s*by|please\s*subscribe|"
+    r"ご視聴ありがとうございました|チャンネル登録よろしくお願いします)",
+    re.IGNORECASE,
+)
+_HANGUL_LEAK_RE = re.compile(r"[\uac00-\ud7a3]+")
+_KANA_LEAK_RE = re.compile(r"[\u3040-\u309f\u30a0-\u30ff]{2,}")
 
 
 def is_complete_sentence(text: str, lang: str) -> bool:
@@ -393,7 +294,7 @@ def is_complete_sentence(text: str, lang: str) -> bool:
         return False
     if s.endswith(TERMINAL_PUNCT):
         return True
-    cleaned = re.sub(r'["\'」』）\)]+$', "", s)
+    cleaned = _TRAILING_QUOTE_RE.sub("", s)
     if lang == "ko" and len(cleaned) >= 4:
         return cleaned.endswith(KO_ENDINGS)
     if lang == "ja" and len(cleaned) >= 4:
@@ -406,8 +307,7 @@ def split_completed_sentences(text: str, lang: str):
     s = text.strip()
     if not s:
         return [], ""
-    parts = re.split(r"(?<=[.?!。？！])\s*", s)
-    parts = [p.strip() for p in parts if p.strip()]
+    parts = [p.strip() for p in _SENT_SPLIT_RE.split(s) if p.strip()]
     if len(parts) <= 1:
         if is_complete_sentence(s, lang):
             return [s], ""
@@ -421,8 +321,8 @@ def split_completed_sentences(text: str, lang: str):
 
 
 SILENCE_HALLUCINATIONS = {
-    "감사합니다", "시청해주셔서감사합니다", "구독과좋아요", "mbc뉴스",
-    "자막제공", "한글자막", "thankyouforwatching", "thanksforwatching", "subtitlesby",
+    "감사합니다", "시청해주셔서감사합니다", "구독과좋아요", "mbc뉴스", "kbs뉴스", "sbs뉴스",
+    "자막제공", "번역제공", "한글자막", "thankyouforwatching", "thanksforwatching", "subtitlesby",
     "pleasesubscribe", "ご視聴ありがとうございました", "チャンネル登録よろしくお願いします",
 }
 # 單字回應（附和）是真實對話，不應被當成雜訊濾掉
@@ -430,12 +330,21 @@ SHORT_REPLIES = {"네", "응", "예", "はい", "うん"}
 
 
 def is_valid_speech_text(text: str) -> bool:
-    cleaned = re.sub(_PUNCT_RE, "", text).lower()
+    raw = (text or "").strip()
+    if not raw:
+        return False
+    if _HALLUCINATION_RE.search(raw):
+        return False
+    cleaned = _PUNCT_RE_OBJ.sub("", raw).lower()
     if len(cleaned) < 2:
         return cleaned in SHORT_REPLIES
     if cleaned in SILENCE_HALLUCINATIONS:
         return False
     if len(set(cleaned)) == 1 and len(cleaned) >= 3:  # 例如「아아아아」
+        return False
+    # 阻擋 Whisper 靜音時重複同一短詞超過 3 次（如「감사합니다 감사합니다 감사합니다」）
+    words = raw.split()
+    if len(words) >= 4 and len(set(w.lower().strip(".,!?") for w in words)) == 1:
         return False
     return True
 
@@ -443,11 +352,11 @@ def is_valid_speech_text(text: str) -> bool:
 def is_duplicate_utterance(candidate: str, recent_list) -> bool:
     if not is_valid_speech_text(candidate):
         return True
-    norm_c = re.sub(_PUNCT_RE, "", candidate).lower()
+    norm_c = _PUNCT_RE_OBJ.sub("", candidate).lower()
     if not norm_c:
         return True
     for prev in recent_list:
-        norm_p = re.sub(_PUNCT_RE, "", prev).lower()
+        norm_p = _PUNCT_RE_OBJ.sub("", prev).lower()
         if not norm_p:
             continue
         if norm_c == norm_p or (len(norm_c) >= 4 and norm_c in norm_p):
@@ -459,11 +368,31 @@ def is_duplicate_utterance(candidate: str, recent_list) -> bool:
     return False
 
 
+def lookup_exact_glossary(text: str) -> str:
+    """若整句（去標點空白）精準命中詞庫，直接回傳譯名（0ms 免呼叫 LLM）。"""
+    stripped = text.strip().strip(".,?!。？！~～ ")
+    if not stripped or len(stripped) > 12:
+        return ""
+    for table in (SUBJECT_GLOSSARY, CUSTOM_GLOSSARY):
+        if stripped in table:
+            return to_tw(table[stripped])
+    return ""
+
+
 # ==============================================================================
-# 字幕檔寫入
+# 字幕檔寫入（自動跳過重複內容，減少磁碟 I/O 與 UI 重繪）
 # ==============================================================================
+_LAST_WRITTEN_SIG = ""
+
+
 def atomic_write_subtitle(target_path: Path, payload: dict):
+    global _LAST_WRITTEN_SIG
+    sig_payload = {k: v for k, v in payload.items() if k != "timestamp"}
+    sig = json.dumps(sig_payload, ensure_ascii=False, sort_keys=True)
     with WRITE_LOCK:
+        if sig == _LAST_WRITTEN_SIG and target_path.exists():
+            return
+        _LAST_WRITTEN_SIG = sig
         target_path.parent.mkdir(parents=True, exist_ok=True)
         data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         fd, tmp_name = tempfile.mkstemp(dir=str(target_path.parent), prefix="live-sub-", suffix=".tmp")
@@ -506,8 +435,10 @@ _PROMPT_CACHE = {}
 
 
 def build_system_prompt(lang: str) -> str:
-    """系統提示固定不變（詞庫改放使用者訊息），Ollama 才能重用前綴 KV cache，縮短首字延遲。"""
-    cached = _PROMPT_CACHE.get(lang)
+    """系統提示於整場直播固定不變（含已載入的主題核心背景與專有名詞），讓 Ollama 重用 KV cache 並大幅提升專詞準確度。"""
+    subj_name = SUBJECT_INFO.get("subject", "")
+    cache_key = (lang, subj_name, len(SUBJECT_GLOSSARY))
+    cached = _PROMPT_CACHE.get(cache_key)
     if cached:
         return cached
     lang_hint = {
@@ -515,16 +446,25 @@ def build_system_prompt(lang: str) -> str:
         "ja": "日文（注意口語語尾推測與動漫實況用語）",
         "en": "英文（保留專有名詞與品牌原稱）",
     }.get(lang, "多國語言")
+    subject_block = ""
+    if subj_name:
+        summary = SUBJECT_INFO.get("summary", "")
+        core_terms = [f"{k}={v}" for k, v in list(SUBJECT_GLOSSARY.items())[:18]]
+        lines = [f"\n【目前直播主題】{subj_name}" + (f"（{summary}）" if summary else "")]
+        if core_terms:
+            lines.append("【本場核心專有名詞（語音同音誤辨時請主動對照校正）】" + "、".join(core_terms))
+        subject_block = "\n".join(lines) + "\n"
     prompt = (
         f"你是專業的直播即時雙語字幕翻譯員，負責將{lang_hint}精準翻譯為自然流暢的「台灣繁體中文」。\n"
+        f"{subject_block}"
         "【嚴格輸出規則】\n"
         "1. 只輸出【請翻譯此句】的中文譯文（單行），絕對禁止重複、抄寫或改寫【前文脈絡】，也不要加任何解釋或前綴。\n"
         "2. 保持口語精簡自然，不贅字；笑聲、感嘆詞、附和就用簡短對應的語助詞，不要擴寫。\n"
         "3. 嚴禁自行腦補加入括號動作或情緒旁白（例如（嘆氣）、（笑）、（停頓））。\n"
-        "4. 人名、團體名、品牌、遊戲名、英文縮寫不確定時保留原文，不要硬翻；【詞庫】出現的詞務必採用指定譯法。\n"
+        "4. 人名、團體名、品牌、遊戲名、英文縮寫不確定時保留原文，不要硬翻；【本場核心專有名詞】與【詞庫】出現的詞務必採用指定譯法。\n"
         "5. 一律使用台灣習慣用詞與繁體字（『見面、畫面、裡面』用『面』不用『麵』）。"
     )
-    _PROMPT_CACHE[lang] = prompt
+    _PROMPT_CACHE[cache_key] = prompt
     return prompt
 
 
@@ -579,25 +519,66 @@ def sanitize_translation(src_text: str, raw: str, keep=()) -> str:
 
 
 def norm_key(text: str) -> str:
-    return re.sub(_PUNCT_RE, "", text).lower()
+    return _PUNCT_RE_OBJ.sub("", text).lower()
+
+
+def has_untranslated_leak(out: str, lang: str, keep=()) -> bool:
+    """偵測譯文是否殘留未翻完的韓文諺文或日文假名（詞庫刻意保留者除外）。"""
+    if not out:
+        return False
+    check = out
+    for k in keep:
+        if k:
+            check = check.replace(k, "")
+    if lang == "ko":
+        return bool(_HANGUL_LEAK_RE.search(check))
+    if lang == "ja":
+        return bool(_KANA_LEAK_RE.search(check))
+    return False
 
 
 # ==============================================================================
 # Ollama / 線上 AI
 # ==============================================================================
+def resolve_ollama_model(url: str, requested: str) -> str:
+    """檢查 Ollama 已安裝模型；若指定模型不存在（404），自動切換至最佳可用模型避免整場翻譯失效。"""
+    try:
+        r = LOCAL_HTTP.get(f"{url.rstrip('/')}/api/tags", timeout=3, allow_redirects=False)
+        if r.status_code != 200:
+            return requested
+        names = [str(m.get("name", "")).strip() for m in r.json().get("models", []) if m.get("name")]
+        if not names:
+            return requested
+        if requested in names or f"{requested}:latest" in names:
+            return requested
+        for pref in ("qwen2.5:7b", "qwen2.5:3b", "translategemma:4b", "gemma2:9b"):
+            if pref in names:
+                print(f"[自動切換] Ollama 未安裝 {requested}，已自動切換為本機可用模型: {pref}")
+                return pref
+        print(f"[自動切換] Ollama 未安裝 {requested}，已自動切換為本機可用模型: {names[0]}")
+        return names[0]
+    except Exception:
+        return requested
+
+
 def ollama_chat(url, model, messages, options, *, stream=True, json_mode=False,
                 on_chunk=None, cancel_check=None, timeout=(5, 60)) -> str:
     """統一的 Ollama 呼叫；串流時回傳完整文字，被 cancel_check 中止則回傳空字串。"""
-    payload = {"model": model, "stream": stream, "keep_alive": "30m", "options": options, "messages": messages}
+    payload = {
+        "model": model, "stream": stream, "keep_alive": "30m",
+        "options": options, "messages": messages,
+    }
+    if any(k in (model or "").lower() for k in ("qwen3", "deepseek-r1", "qwq", "thinking")):
+        payload["think"] = False
     if json_mode:
         payload["format"] = "json"
     endpoint = f"{url.rstrip('/')}/api/chat"
     if not stream:
-        resp = LOCAL_HTTP.post(endpoint, json=payload, timeout=timeout)
+        resp = LOCAL_HTTP.post(endpoint, json=payload, timeout=timeout, allow_redirects=False)
         resp.raise_for_status()
         return resp.json().get("message", {}).get("content", "")
 
-    resp = LOCAL_HTTP.post(endpoint, json=payload, stream=True, timeout=timeout)
+    resp = LOCAL_HTTP.post(endpoint, json=payload, stream=True, timeout=timeout, allow_redirects=False)
     try:
         resp.raise_for_status()
         full = ""
@@ -625,11 +606,11 @@ def ollama_chat(url, model, messages, options, *, stream=True, json_mode=False,
         resp.close()
 
 
-def _gen_options(text: str, num_predict_cap: int = 200) -> dict:
+def _gen_options(text: str, num_predict_cap: int = 180) -> dict:
     # 依原文長度限制輸出長度，並用換行當停止符：避免模型多話或複誦，也縮短生成時間。
-    n_pred = max(32, min(num_predict_cap, int(len(text) * 1.6) + 24))
+    n_pred = max(28, min(num_predict_cap, int(len(text) * 1.5) + 20))
     return {
-        "temperature": 0.05, "top_p": 0.85, "top_k": 20,
+        "temperature": 0.05, "top_p": 0.85, "top_k": 20, "repeat_penalty": 1.08,
         "num_predict": n_pred, "num_ctx": 2048, "stop": ["\n"],
     }
 
@@ -638,43 +619,53 @@ def translate_local(url, model, lang, text, ctx_pairs, gloss_pairs, is_interim, 
     keep = [v for _, v in gloss_pairs]
     sys_prompt = build_system_prompt(lang)
 
-    def run(ctx, emit):
+    def run(ctx, emit, extra_hint: str = ""):
+        user_msg = build_user_prompt(text, ctx, gloss_pairs, is_interim)
+        if extra_hint:
+            user_msg += f"\n（{extra_hint}）"
         raw = ollama_chat(
             url, model,
             [{"role": "system", "content": sys_prompt},
-             {"role": "user", "content": build_user_prompt(text, ctx, gloss_pairs, is_interim)}],
+             {"role": "user", "content": user_msg}],
             _gen_options(text),
             on_chunk=(lambda full: emit(sanitize_translation(text, full, keep))) if emit else None,
             cancel_check=cancel_check,
         )
         return sanitize_translation(text, raw, keep)
 
-    ctx_use = list(ctx_pairs)[-2:]
+    ctx_use = [(s, t) for s, t in ctx_pairs if len(str(s).strip()) >= 5][-1:]
     result = run(ctx_use, on_partial)
 
-    # 防複讀：定稿時若譯文幾乎等於上一句譯文（常見於短句），改用無脈絡模式重翻一次。
-    if result and ctx_use and not is_interim and len(result) >= 4:
-        last_src, last_trn = ctx_use[-1]
-        if text.strip() != str(last_src).strip():
-            if difflib.SequenceMatcher(None, result, str(last_trn)).ratio() >= 0.82:
-                retry = run([], None)
-                if retry:
-                    result = retry
+    if not is_interim and result:
+        # 1. 防複讀：定稿時若譯文幾乎等於上一句譯文（常見於短句），改用無脈絡模式重翻一次。
+        if ctx_use and len(result) >= 4:
+            last_src, last_trn = ctx_use[-1]
+            if text.strip() != str(last_src).strip():
+                if difflib.SequenceMatcher(None, result, str(last_trn)).ratio() >= 0.82:
+                    retry = run([], None)
+                    if retry:
+                        result = retry
+        # 2. 譯文純淨度防護：偵測殘留未翻譯的韓文／假名，強制要求純繁體中文重譯一次。
+        if has_untranslated_leak(result, lang, keep):
+            retry = run([], None, "請全部翻譯成自然流暢的台灣繁體中文，不可殘留任何原文外文字母")
+            if retry and not has_untranslated_leak(retry, lang, keep):
+                result = retry
     return result
 
 
 def _redact(msg: str, secret: str) -> str:
-    return msg.replace(secret, "***") if secret else msg
+    return redact_secrets(msg, (secret,) if secret else ())
 
 
 def cloud_chat(api_key: str, cloud_model: str, system: str, user: str, max_tokens: int = 220) -> str:
-    """呼叫線上 AI（Google / Groq / OpenRouter / GitHub Models / OpenAI 相容端點），回傳原始文字。"""
+    """呼叫線上 AI（Google / Groq / OpenRouter / GitHub Models / OpenAI 相容端點），強制 HTTPS 並禁止憑證重導向。"""
     api_key = api_key.strip()
     if not api_key:
         return ""
     try:
         if api_key.startswith(("AIza", "AQ.")):
             model_name = cloud_model if (cloud_model and cloud_model.startswith("gemini")) else "gemini-2.0-flash"
+            model_name = re.sub(r"[^A-Za-z0-9._\-]", "", model_name) or "gemini-2.0-flash"
             gen_cfg = {"temperature": 0.1, "maxOutputTokens": max_tokens}
             if "2.5" in model_name:
                 gen_cfg["thinkingConfig"] = {"thinkingBudget": 0}  # 翻譯不需要思考，省下數秒延遲
@@ -692,8 +683,9 @@ def cloud_chat(api_key: str, cloud_model: str, system: str, user: str, max_token
             resp = None
             last_err = None
             for ep in endpoints:
+                validate_https_api_url(ep)
                 try:
-                    r = WEB_HTTP.post(ep, json=payload, headers=headers, timeout=(4, 10))
+                    r = WEB_HTTP.post(ep, json=payload, headers=headers, timeout=(3, 6), allow_redirects=False)
                     if r.status_code in (400, 401, 403, 404):
                         last_err = RuntimeError(f"HTTP {r.status_code}: {r.text[:160]}")
                         continue
@@ -715,13 +707,14 @@ def cloud_chat(api_key: str, cloud_model: str, system: str, user: str, max_token
             oai_model = cloud_model if (cloud_model and not cloud_model.startswith("gemini")) else "llama-3.3-70b-versatile"
         elif api_key.startswith("sk-or-"):
             base_url = "https://openrouter.ai/api/v1/chat/completions"
-            oai_model = "google/gemini-2.0-flash-exp:free"
+            oai_model = cloud_model if (cloud_model and "/" in cloud_model) else "google/gemini-2.0-flash-exp:free"
         elif api_key.startswith(("github_pat_", "ghp_")):
             base_url = "https://models.inference.ai.azure.com/chat/completions"
-            oai_model = "gpt-4o-mini"
+            oai_model = cloud_model if (cloud_model and not cloud_model.startswith("gemini") and "/" not in cloud_model) else "gpt-4o-mini"
         else:
             base_url = os.getenv("OPENAI_API_BASE", "https://api.openai.com/v1/chat/completions")
             oai_model = cloud_model if (cloud_model and not cloud_model.startswith("gemini")) else "gpt-4o-mini"
+        validate_https_api_url(base_url, resolve_dns=True)
         resp = WEB_HTTP.post(
             base_url,
             headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
@@ -729,7 +722,8 @@ def cloud_chat(api_key: str, cloud_model: str, system: str, user: str, max_token
                 "model": oai_model, "temperature": 0.1, "max_tokens": max_tokens,
                 "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
             },
-            timeout=(4, 10),
+            timeout=(3, 6),
+            allow_redirects=False,
         )
         resp.raise_for_status()
         choices = resp.json().get("choices") or []
@@ -766,7 +760,13 @@ def refine_previous_with_next(url, model, lang, older_context, gloss_pairs, prev
         opts, cancel_check=cancel_check, timeout=(5, 45),
     )
     refined = sanitize_translation(prev_src, raw, [v for _, v in gloss_pairs])
-    if not refined or len(refined) > max(len(prev_trn) * 2 + 12, 60):
+    if (
+        not refined
+        or refined.endswith(("...", "…"))
+        or len(refined) < max(2, int(len(prev_trn) * 0.55))
+        or len(refined) > max(len(prev_trn) * 2 + 12, 60)
+        or has_untranslated_leak(refined, lang, [v for _, v in gloss_pairs])
+    ):
         return prev_trn
     return refined
 
@@ -775,23 +775,32 @@ def refine_previous_with_next(url, model, lang, older_context, gloss_pairs, prev
 # 逐字稿
 # ==============================================================================
 class TranscriptLogger:
-    """即時儲存逐字稿。新增句子只做附加寫入；只有語意校準覆寫時才重寫雙語檔。"""
+    """即時儲存逐字稿（支援隱私無痕模式與 Windows 單一使用者檔案權限鎖定）。"""
 
-    def __init__(self, log_dir: Path):
+    def __init__(self, log_dir: Path, enabled: bool = True):
+        self.enabled = enabled
+        self.records = []
+        self._lock = threading.Lock()
+        if not self.enabled:
+            self.bilingual_path = None
+            self.source_only_path = None
+            return
         log_dir.mkdir(parents=True, exist_ok=True)
         stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         self.bilingual_path = log_dir / f"transcript_{stamp}.txt"
         self.source_only_path = log_dir / f"source_only_{stamp}.txt"
-        self.records = []
-        self._lock = threading.Lock()
         self.bilingual_path.write_text("", encoding="utf-8")
         self.source_only_path.write_text("", encoding="utf-8")
+        restrict_file_acl_windows(self.bilingual_path)
+        restrict_file_acl_windows(self.source_only_path)
 
     @staticmethod
     def _fmt(r) -> str:
         return f"[{r['time']}] [{r['seg_tag']}] ({r['lang']}) {r['src']}\n    -> {r['trn']}\n"
 
     def append_sentence(self, seg_tag: str, lang: str, src: str, trn: str):
+        if not self.enabled:
+            return
         rec = {"seg_tag": seg_tag, "time": datetime.now().strftime("%H:%M:%S"), "lang": lang, "src": src, "trn": trn}
         with self._lock:
             self.records.append(rec)
@@ -801,6 +810,8 @@ class TranscriptLogger:
                 f.write(src + "\n")
 
     def update_sentence_translation(self, seg_tag: str, new_trn: str):
+        if not self.enabled:
+            return
         with self._lock:
             for rec in reversed(self.records):
                 if rec["seg_tag"] == seg_tag:
@@ -836,6 +847,7 @@ class TranslationWorker(threading.Thread):
         self.live_src = {}
         self.live_trn = {}
         self.interim_cache = OrderedDict()      # norm(src) -> 已完整產生的即時譯文
+        self.final_cache = OrderedDict()        # (lang, norm(src)) -> 高頻短句定稿快取（0ms 秒翻）
         self.display_seg = ""
         self.cloud_off_until = 0.0
         self._cloud_warned = False
@@ -847,7 +859,7 @@ class TranslationWorker(threading.Thread):
                      for t, s, tr in self.context_history if t != exclude_seg]
         return items[-limit:]
 
-    def _write(self, seg_tag, state, lang, src, trn, history, engine=None, label=None):
+    def _write(self, seg_tag, state, lang, src, trn, history, engine=None, label=None, latency_ms=None):
         payload = {
             "type": "subtitle", "segmentId": seg_tag, "state": state,
             "sourceLang": lang, "targetLang": "zh-TW",
@@ -857,6 +869,8 @@ class TranslationWorker(threading.Thread):
         if engine:
             payload["engine"] = engine
             payload["engineLabel"] = label or ""
+        if latency_ms is not None:
+            payload["latencyMs"] = int(latency_ms)
         with self.lock:
             self.display_seg = seg_tag
         atomic_write_subtitle(self.sub_path, payload)
@@ -913,7 +927,8 @@ class TranslationWorker(threading.Thread):
 
             if job is None and refine_job is None:
                 if wait is not None:
-                    time.sleep(min(wait, 0.1))  # 即時翻譯節流：兩次之間至少隔 interim_interval
+                    # 使用 event.wait 取代 sleep：若有定稿句抵達立即 0ms 喚醒
+                    self.event.wait(timeout=min(wait, 0.1))
                 else:
                     self.event.wait()
                 continue
@@ -930,12 +945,14 @@ class TranslationWorker(threading.Thread):
                     self.next_interim_at = time.monotonic() + self.interim_interval
 
     def _process_job(self, job):
+        t0 = time.monotonic()
         seg_tag, lang, src, is_final = job["seg_tag"], job["lang"], job["src"], job["is_final"]
         with self.lock:
-            ctx_pairs = [(s, t) for _, s, t in self.context_history][-2:]
+            ctx_pairs = [(s, t) for _, s, t in self.context_history if len(s.strip()) >= 5][-1:]
         gloss_pairs = select_glossary(src)
         keep = [v for _, v in gloss_pairs]
         key = norm_key(src)
+        cache_key = (lang, key)
 
         def on_partial(partial: str):
             if not partial:
@@ -949,13 +966,29 @@ class TranslationWorker(threading.Thread):
         engine = "local"
         label = f"本機 Ollama ({self.llm_model})"
 
-        if is_final:
+        # 極速通道 1：精準命中詞庫（如 감탄사 / 專詞），0ms 直接輸出
+        exact_hit = lookup_exact_glossary(src)
+        if exact_hit:
+            trn = exact_hit
+            label = "⚡ 詞庫秒翻"
+
+        # 極速通道 2：高頻短句快取命中（如 안녕하세요 / 맞죠? / 죄송합니다），免呼叫 LLM
+        if not trn and is_final and len(key) <= 12:
+            with self.lock:
+                cached_trn = self.final_cache.get(cache_key, "")
+                if cached_trn:
+                    self.final_cache.move_to_end(cache_key)
+            if cached_trn:
+                trn = cached_trn
+                label = "⚡ 快取秒翻"
+
+        if not trn and is_final:
             if not self._cloud_ready():
                 # 即時翻譯已對「同一段文字」完整翻完時直接沿用，省下一次 LLM 呼叫。
                 with self.lock:
                     trn = self.interim_cache.get(key, "")
                 if trn:
-                    label += " · 沿用即時翻譯"
+                    label += " · 沿用即時"
             else:
                 try:
                     raw = cloud_chat(
@@ -963,6 +996,14 @@ class TranslationWorker(threading.Thread):
                         build_user_prompt(src, ctx_pairs, gloss_pairs, False),
                     )
                     trn = sanitize_translation(src, raw, keep)
+                    if trn and has_untranslated_leak(trn, lang, keep):
+                        raw2 = cloud_chat(
+                            self.api_key, self.cloud_model, build_system_prompt(lang),
+                            build_user_prompt(src, [], gloss_pairs, False) + "\n（請全部翻成台灣繁體中文，勿保留外文字母）",
+                        )
+                        trn2 = sanitize_translation(src, raw2, keep)
+                        if trn2 and not has_untranslated_leak(trn2, lang, keep):
+                            trn = trn2
                     if trn:
                         engine = "cloud"
                         label = f"線上 AI ({self.cloud_model})"
@@ -987,10 +1028,12 @@ class TranslationWorker(threading.Thread):
         if not is_final:
             with self.lock:
                 self.interim_cache[key] = trn
-                while len(self.interim_cache) > 8:
+                while len(self.interim_cache) > 12:
                     self.interim_cache.popitem(last=False)
             on_partial(trn)
             return
+
+        elapsed_ms = int((time.monotonic() - t0) * 1000)
 
         with self.lock:
             prev_entry = self.context_history[-1] if self.context_history else None
@@ -998,17 +1041,22 @@ class TranslationWorker(threading.Thread):
             self.live_trn[seg_tag] = trn
             hist_trn = re.sub(r"[（(][^）)]{1,8}[）)]\s*$", "", trn).strip() or trn
             self.context_history.append((seg_tag, src, hist_trn))
+            if len(key) <= 12 and not has_untranslated_leak(trn, lang, keep):
+                self.final_cache[cache_key] = trn
+                while len(self.final_cache) > 128:
+                    self.final_cache.popitem(last=False)
             while len(self.live_src) > 30:
                 oldest = next(iter(self.live_src))
                 self.live_src.pop(oldest, None)
                 self.live_trn.pop(oldest, None)
 
         self.logger.append_sentence(seg_tag, lang, src, trn)
-        self._write(seg_tag, "final", lang, src, trn, self._history_items(seg_tag), engine, label)
-        who = "☁ 線上 AI" if engine == "cloud" else "💻 本機 Ollama"
-        print(f"[{seg_tag}] [{who}] ({lang}) {src}\n    => {trn}")
+        self._write(seg_tag, "final", lang, src, trn, self._history_items(seg_tag), engine, label, latency_ms=elapsed_ms)
+        who = "☁ 線上 AI" if engine == "cloud" else ("⚡ 秒翻" if label.startswith("⚡") else "💻 本機 Ollama")
+        print(f"[{seg_tag}] [{who} {elapsed_ms}ms] ({lang}) {src}\n    => {trn}")
 
-        if self.refine and prev_entry is not None:
+        # 僅在前一句足夠長且目前沒有待翻新句時排程語意校準，避免與即時翻譯搶 GPU
+        if self.refine and prev_entry is not None and len(prev_entry[1].strip()) >= 6 and not self._has_pending_finals():
             with self.lock:
                 self.refine_job = (prev_entry, older_pairs, seg_tag, lang, src, trn, engine, label)
                 self.event.set()
@@ -1044,17 +1092,32 @@ Seg = namedtuple("Seg", "start end text")
 
 
 class Recognizer:
-    def __init__(self, model_name: str, lang: str, prompt, beam: int):
+    def __init__(self, model_name: str, lang: str, prompt, beam: int, compute_type: str = "auto"):
+        candidate = Path(model_name)
+        if not candidate.is_absolute():
+            proj_candidate = Path(__file__).resolve().parent.parent / candidate
+            if proj_candidate.exists():
+                model_name = str(proj_candidate)
         self.model_name = model_name
         self.fixed_lang = lang or None
         self.prompt = prompt
         self.beam = max(1, beam)
+        self.compute_type_pref = (compute_type or "auto").strip().lower()
         self.lang_cache = None
         self.device = "cpu"
         self.model = self._load()
 
     def _load(self):
-        for dev, ctype in (("cuda", "float16"), ("cuda", "int8_float16"), ("cpu", "int8")):
+        # int8_float16 在 8GB 顯卡（如 RTX 5050）上顯存減半且實測速度顯著更快，避免與 Ollama 搶顯存
+        if self.compute_type_pref != "auto":
+            candidates = (("cuda", self.compute_type_pref), ("cuda", "int8_float16"), ("cuda", "float16"), ("cpu", "int8"))
+        else:
+            candidates = (("cuda", "int8_float16"), ("cuda", "float16"), ("cpu", "int8"))
+        seen = set()
+        for dev, ctype in candidates:
+            if (dev, ctype) in seen:
+                continue
+            seen.add((dev, ctype))
             try:
                 model = WhisperModel(self.model_name, device=dev, compute_type=ctype)
                 self.device = dev
@@ -1082,7 +1145,7 @@ class Recognizer:
             language=lang,
             initial_prompt=self.prompt,
             beam_size=self.beam if final else 1,
-            best_of=2,
+            best_of=min(2, self.beam) if final else 1,
             temperature=(0.0, 0.2) if final else 0.0,   # 定稿時辨識品質不佳才升溫重試
             repetition_penalty=1.05,                    # 過高(1.15)+no_repeat_ngram 會吃掉真實的疊字與附和
             compression_ratio_threshold=2.4,
@@ -1090,7 +1153,7 @@ class Recognizer:
             no_speech_threshold=0.6,
             condition_on_previous_text=False,
             vad_filter=final,
-            vad_parameters=dict(min_silence_duration_ms=240, speech_pad_ms=120) if final else None,
+            vad_parameters=dict(min_silence_duration_ms=220, speech_pad_ms=110) if final else None,
         )
         for attempt in range(2):
             try:
@@ -1130,7 +1193,7 @@ BACKLOG_LIMIT = 12                  # 音訊佇列積壓超過 ~0.8 秒就暫停
 
 
 def _norm_len(text: str) -> int:
-    return len(re.sub(_PUNCT_RE, "", text))
+    return len(_PUNCT_RE_OBJ.sub("", text))
 
 
 class LivePipeline:
@@ -1140,8 +1203,8 @@ class LivePipeline:
         self.thr = vad_threshold
         self.max_blocks = max(16, int(max_seg_sec / BLOCK_SEC))
         self.seg_id = 1
-        self.recent_finals = deque(maxlen=3)
-        self.preroll = []
+        self.recent_finals = deque(maxlen=4)
+        self.preroll = deque(maxlen=5)
         self._reset()
         self._stat_t0 = time.monotonic()
         self._stat_sum = 0.0
@@ -1210,8 +1273,6 @@ class LivePipeline:
 
         if not self.in_speech:
             self.preroll.append(block)
-            if len(self.preroll) > 5:
-                self.preroll.pop(0)
             if is_voice:
                 self.in_speech = True
                 self.blocks = list(self.preroll)
@@ -1233,7 +1294,7 @@ class LivePipeline:
                       "可改用較小的 --asr-model 或降低 --asr-beam。")
 
         if (self.silence < SHORT_PAUSE_BLOCKS and self.since_eval >= EVAL_EVERY_BLOCKS
-                and len(self.blocks) >= 8 and backlog <= BACKLOG_LIMIT):
+                and len(self.blocks) >= 8 and backlog <= 4):
             self.since_eval = 0
             if self._interim():
                 return
@@ -1316,8 +1377,10 @@ class LivePipeline:
 # ==============================================================================
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--asr-model", default="large-v3-turbo", help="Whisper 模型: large-v3-turbo, large-v3, medium, small")
-    parser.add_argument("--asr-beam", type=int, default=3, help="定稿辨識的 beam size（越小越快，預設 3）")
+    parser.add_argument("--asr-model", default="large-v3-turbo",
+                        help="Whisper 模型: large-v3-turbo, large-v3, medium, small 或本機 CTranslate2 模型目錄")
+    parser.add_argument("--asr-beam", type=int, default=2, help="定稿辨識的 beam size（越小越快，預設 2）")
+    parser.add_argument("--compute-type", default="auto", help="Faster-Whisper 精度: auto (預設 int8_float16), int8_float16, float16, int8")
     parser.add_argument("--lang", default="", help="來源語言代碼: ja, ko, en（留空自動偵測）")
     parser.add_argument("--llm", default=os.getenv("OLLAMA_MODEL", "qwen2.5:7b"))
     parser.add_argument("--ollama-url", default=os.getenv("OLLAMA_API_URL", "http://127.0.0.1:11434"))
@@ -1332,20 +1395,62 @@ def main():
     parser.add_argument("--prompt", default="", help="Whisper 專有名詞提示詞")
     parser.add_argument("--subject", default="", help="正在觀看的直播主或團體名稱（自動聯網抓詞庫）")
     parser.add_argument("--refresh-glossary", action="store_true", help="忽略 7 天內的詞庫快取，重新聯網抓取")
-    parser.add_argument("--api-key", default=os.getenv("ONLINE_AI_API_KEY", ""), help="線上 AI API Key（建議改用環境變數）")
+    parser.add_argument("--api-key", default="", help="（不建議透過命令列傳入）請改用環境變數 ONLINE_AI_API_KEY")
     parser.add_argument("--cloud-model", default=os.getenv("ONLINE_AI_MODEL", "gemini-2.0-flash"), help="線上 AI 模型名稱")
+    parser.add_argument("--allow-remote-ollama", action="store_true", help="明確允許連線至非本機的 HTTPS Ollama 伺服器")
+    parser.add_argument("--no-save-transcript", action="store_true", help="隱私無痕模式：不將逐字稿寫入硬碟")
     args = parser.parse_args()
 
-    sub_path = Path(args.sub_path).resolve()
-    log_dir = Path("logs").resolve()
-    logger = TranscriptLogger(log_dir)
+    log_dir = validate_workspace_path(Path("logs"), PROJECT_ROOT)
+    # 嚴格資安邊界驗證：防路徑穿越、防 SSRF、防任意模型目錄讀取
+    try:
+        ollama_url = validate_ollama_url(args.ollama_url, allow_remote=args.allow_remote_ollama)
+        sub_path = validate_workspace_path(Path(args.sub_path), PROJECT_ROOT, required_suffix=".json")
+        asr_model = validate_asr_model(args.asr_model, PROJECT_ROOT)
+    except ValueError as sec_err:
+        write_security_audit(log_dir, "BLOCKED_STARTUP", str(sec_err))
+        print(f"[資安阻擋] {sec_err}", file=sys.stderr)
+        sys.exit(2)
+
+    # 優先由環境變數讀取 API Key 並立即從環境變數移除，避免子程序繼承或命令列暴露
+    api_key = os.environ.pop("ONLINE_AI_API_KEY", "").strip()
+    if args.api_key.strip():
+        print("[資安提醒] 偵測到透過 --api-key 命令列參數傳入憑證，建議改由環境變數或主控台 DPAPI 加密儲存。")
+        if not api_key:
+            api_key = args.api_key.strip()
+
+    args.ollama_url = ollama_url
+    args.asr_model = asr_model
+    args.api_key = api_key
+    args.subject = sanitize_subject(args.subject)
+    args.llm = resolve_ollama_model(args.ollama_url, args.llm)
+
+    def _cleanup_runtime_sub():
+        try:
+            if sub_path.exists():
+                sub_path.unlink()
+        except OSError:
+            pass
+
+    atexit.register(_cleanup_runtime_sub)
+
+    logger = TranscriptLogger(log_dir, enabled=not args.no_save_transcript)
+    write_security_audit(
+        log_dir,
+        "SESSION_START",
+        f"asr={Path(asr_model).name} llm={args.llm} cloud={'on' if bool(api_key) else 'off'} "
+        f"privacy_no_log={args.no_save_transcript} ollama={ollama_url}",
+    )
 
     dev_idx = args.device_index if args.device_index is not None else find_input_device("cable output")
     if dev_idx is not None:
         print(f"使用虛擬音源裝置: [{dev_idx}] {sd.query_devices(dev_idx)['name']}")
     else:
         print("未偵測到 CABLE Output，改用系統預設輸入裝置")
-    print(f"逐字稿自動存檔位置:\n  - 雙語紀錄: {logger.bilingual_path}\n  - 純原文檔: {logger.source_only_path}")
+    if logger.enabled:
+        print(f"逐字稿自動存檔位置（已鎖定目前使用者權限）:\n  - 雙語紀錄: {logger.bilingual_path}\n  - 純原文檔: {logger.source_only_path}")
+    else:
+        print("🔒 隱私無痕模式已啟用：本次對話不會寫入任何逐字稿檔案至硬碟。")
     print(f"簡轉繁引擎: {'OpenCC s2twp' if _OPENCC is not None else '內建對照表（pip install opencc-python-reimplemented 可提升準確度）'}")
 
     def status(seg, state, src, trn):
@@ -1360,57 +1465,70 @@ def main():
 
     if args.subject.strip():
         subj = args.subject.strip()
-        cache_file = log_dir / "last_streamer_glossary.json"
-        terms = {}
-        if not args.refresh_glossary and cache_file.exists():
-            try:
-                cached = json.loads(cache_file.read_text(encoding="utf-8"))
-                if cached.get("subject") == subj and time.time() - cache_file.stat().st_mtime < 7 * 86400:
-                    terms = cached.get("terms") or {}
-                    print(f"[OK] 使用 7 天內的「{subj}」詞庫快取（{len(terms)} 組；--refresh-glossary 可重新抓取）")
-            except Exception:
-                terms = {}
-        if not terms:
-            status("status-websearch", "loading", f"正在聯網搜尋「{subj}」的綽號、成員與常用梗...",
-                   f"正在自動載入「{subj}」專屬關鍵字詞庫...")
-            print(f"正在聯網搜尋「{subj}」的相關關鍵字與譯名...")
-            terms = fetch_subject_glossary(subj, args.lang, args.ollama_url, args.llm)
-            if terms:
-                cache_file.write_text(json.dumps({"subject": subj, "terms": terms}, ensure_ascii=False, indent=2), encoding="utf-8")
+        status("status-websearch", "loading", f"正在載入／聯網搜尋「{subj}」的成員、綽號與常用梗...",
+               f"正在透過網路與 Ollama 準備「{subj}」專屬詞庫...")
+        print(f"正在載入／聯網萃取「{subj}」的專屬關鍵字詞庫...")
+        bundle = get_or_fetch_subject_glossary(
+            log_dir=log_dir,
+            subject=subj,
+            lang=args.lang,
+            ollama_url=args.ollama_url,
+            llm_model=args.llm,
+            refresh=args.refresh_glossary,
+            allow_remote_ollama=args.allow_remote_ollama,
+        )
+        terms = bundle.get("terms") or {}
+        summary = bundle.get("summary") or ""
+        SUBJECT_INFO["subject"] = subj
+        SUBJECT_INFO["summary"] = summary
         if terms:
             SUBJECT_GLOSSARY.update(terms)
-            preview = ", ".join(f"{k}->{v}" for k, v in list(terms.items())[:6])
-            print(f"[OK] 已載入 {len(terms)} 組「{subj}」關鍵字: {preview} ...")
+            _PROMPT_CACHE.clear()
+            src_note = "本機快取" if bundle.get("cached") else f"聯網+Ollama ({', '.join(bundle.get('sources') or [])})"
+            preview = ", ".join(f"{k}->{v}" for k, v in list(terms.items())[:8])
+            print(f"[OK] 已載入 {len(terms)} 組「{subj}」專屬關鍵字 [{src_note}]: {preview} ...")
+            if summary:
+                print(f"  -> 主題簡介: {summary}")
         else:
             print(f"[提示] 未取得「{subj}」額外詞條，將直接使用預設詞庫。")
 
-    # Whisper 提示詞：主題詞庫優先，再接預設詞庫
+    # Whisper 提示詞：主題詞庫（優先符合當前語系文字）優先，再接預設詞庫
     if args.prompt:
         whisper_prompt = args.prompt
     else:
-        keys = list(SUBJECT_GLOSSARY.keys()) + [k for k in CUSTOM_GLOSSARY if k not in SUBJECT_GLOSSARY]
+        subj_keys = list(SUBJECT_GLOSSARY.keys())
+        if args.lang == "ko":
+            subj_keys.sort(key=lambda s: (0 if re.search(r"[\uac00-\ud7a3]", s) else 1, len(s)))
+        elif args.lang == "ja":
+            subj_keys.sort(key=lambda s: (0 if re.search(r"[\u3040-\u30ff\u4e00-\u9fff]", s) else 1, len(s)))
+        keys = subj_keys + [k for k in CUSTOM_GLOSSARY if k not in SUBJECT_GLOSSARY]
         prefix = "한국어 일상 대화, 방송 리액션, 감탄사(아이고, 헐, 헉, 우와, 하하), 의성어와 자연스러운 띄어쓰기, 문장부호. " if args.lang == "ko" else ""
-        whisper_prompt = (prefix + ", ".join(keys[:35])) or None
+        whisper_prompt = (prefix + ", ".join(keys[:40])) or None
 
-    print(f"正在載入 Faster-Whisper ({args.asr_model}) 與暖機 Ollama ({args.llm})...")
-    rec = Recognizer(args.asr_model, args.lang, whisper_prompt, args.asr_beam)
-    rec.warmup()
+    print(f"正在並行載入 Faster-Whisper ({args.asr_model}) 與暖機 Ollama ({args.llm})...")
+    status("status-warmup", "loading", f"正在並行載入語音模型 ({Path(args.asr_model).name}) 與暖機翻譯引擎 ({args.llm})...", "雙引擎並行暖機中，即將完成...")
 
-    status("status-warmup", "loading", f"語音模型就緒 · 正在暖機翻譯模型 ({args.llm})...", "正在暖機 LLM 顯存，即將完成...")
-    try:
-        # 用真正的系統提示暖機，Ollama 會先把這段前綴算好並快取，第一句翻譯更快
-        ollama_chat(
-            args.ollama_url, args.llm,
-            [{"role": "system", "content": build_system_prompt(args.lang)}, {"role": "user", "content": "hi"}],
-            {"num_predict": 1, "num_ctx": 2048}, stream=False, timeout=(5, 90),
-        )
-    except requests.HTTPError as e:
-        if e.response is not None and e.response.status_code == 404:
-            print(f"[警告] Ollama 找不到模型 {args.llm}，請先執行: ollama pull {args.llm}")
-        else:
+    def _warmup_ollama():
+        try:
+            ollama_chat(
+                args.ollama_url, args.llm,
+                [{"role": "system", "content": build_system_prompt(args.lang)}, {"role": "user", "content": "hi"}],
+                {"num_predict": 1, "num_ctx": 2048}, stream=False, timeout=(5, 90),
+            )
+            print(f"  -> Ollama ({args.llm}) 顯存與系統提示快取已暖機完成")
+        except requests.HTTPError as e:
+            if e.response is not None and e.response.status_code == 404:
+                print(f"[警告] Ollama 找不到模型 {args.llm}，請先執行: ollama pull {args.llm}")
+            else:
+                print(f"[警告] Ollama 暖機失敗: {e}")
+        except Exception as e:
             print(f"[警告] Ollama 暖機失敗: {e}")
-    except Exception as e:
-        print(f"[警告] Ollama 暖機失敗: {e}")
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as boot_pool:
+        ollama_fut = boot_pool.submit(_warmup_ollama)
+        rec = Recognizer(args.asr_model, args.lang, whisper_prompt, args.asr_beam, compute_type=args.compute_type)
+        rec.warmup()
+        ollama_fut.result()
 
     worker = TranslationWorker(
         args.ollama_url, args.llm, sub_path, logger, api_key=args.api_key, cloud_model=args.cloud_model,
@@ -1418,14 +1536,26 @@ def main():
     )
     worker.start()
 
-    audio_q = queue.Queue()
+    audio_q = queue.Queue(maxsize=240)
 
     def audio_callback(indata, frames, time_info, st):
-        audio_q.put(np.clip(indata[:, 0] * args.gain, -0.98, 0.98))
+        chunk = np.clip(indata[:, 0] * args.gain, -0.98, 0.98)
+        try:
+            audio_q.put_nowait(chunk)
+        except queue.Full:
+            try:
+                audio_q.get_nowait()
+            except queue.Empty:
+                pass
+            try:
+                audio_q.put_nowait(chunk)
+            except queue.Full:
+                pass
 
     pipeline = LivePipeline(rec, worker, args.vad_threshold, args.max_seg_sec)
 
-    status("status-ready", "ready", f"模型皆已載入完成 ({args.asr_model} + {args.llm})", "準備好了！請開始播放影片")
+    asr_short = Path(args.asr_model).name
+    status("status-ready", "ready", f"模型已就緒 ({asr_short} + {args.llm})", "準備好了！播放影片即可自動即時翻譯")
     print("完整句偵測換行＋語音內文存檔＋跨句語意校準已啟動！按 Ctrl + C 結束。\n")
 
     with sd.InputStream(samplerate=SAMPLE_RATE, blocksize=BLOCK_SIZE, channels=1, dtype="float32",
@@ -1433,121 +1563,6 @@ def main():
         while True:
             block = audio_q.get()
             pipeline.on_block(block, audio_q.qsize())
-
-
-
-
-# ==============================================================================
-# 譯文純淨度防護：偵測譯文是否意外殘留韓文諺文，若殘留則強制要求純繁體中文重譯一次
-# ==============================================================================
-import re as _guard_re
-
-if "_orig_translate_once" not in globals() and "translate_once" in globals():
-    _orig_translate_once = translate_once
-
-    def translate_once(*args, **kwargs):
-        res = _orig_translate_once(*args, **kwargs)
-        if isinstance(res, str) and _guard_re.search(r"[가-힣]{2,}", res):
-            # 若模型把不認識的音譯詞用韓文吐回，追加強制指令再試一次
-            kw2 = dict(kwargs)
-            args_list = list(args)
-            if len(args_list) >= 2 and isinstance(args_list[1], str):
-                args_list[1] = args_list[1] + " (請全部翻譯成台灣繁體中文，不可保留任何韓文字母)"
-            elif "src" in kw2 and isinstance(kw2["src"], str):
-                kw2["src"] = kw2["src"] + " (請全部翻譯成台灣繁體中文，不可保留任何韓文字母)"
-            retry_res = _orig_translate_once(*args_list, **kw2)
-            if isinstance(retry_res, str) and not _guard_re.search(r"[가-힣]{2,}", retry_res):
-                return retry_res
-        return res
-
-
-
-
-# ==============================================================================
-# 防斷頭與防上下文串句後處理
-# ==============================================================================
-_LAST_FINAL_TGT = ""
-
-if "_orig_process_job_bleed" not in globals() and hasattr(TranslationWorker, "_process_job"):
-    _orig_process_job_bleed = TranslationWorker._process_job
-
-    def _safe_process_job_bleed(self, job):
-        global _LAST_FINAL_TGT
-        _orig_process_job_bleed(self, job)
-        if job.get("is_final"):
-            with self.lock:
-                if self.context_history:
-                    _, _, last_t = self.context_history[-1]
-                    _LAST_FINAL_TGT = last_t
-
-    TranslationWorker._process_job = _safe_process_job_bleed
-
-if "_orig_do_refine_safe" not in globals() and hasattr(TranslationWorker, "_do_refine"):
-    _orig_do_refine_safe = TranslationWorker._do_refine
-
-    def _guarded_do_refine(self, refine_job):
-        # 記錄校準前的原譯文，若校準結果變成 "..." 斷頭或變短太多則還原
-        old_tgt = refine_job.get("old_tgt", "")
-        _orig_do_refine_safe(self, refine_job)
-        with self.lock:
-            for idx, (tag, s, t) in enumerate(self.context_history):
-                if tag == refine_job.get("seg_tag"):
-                    if t.endswith("...") or t.endswith("…") or (old_tgt and len(t) < len(old_tgt) * 0.6):
-                        self.context_history[idx] = (tag, s, old_tgt)
-                    break
-
-    TranslationWorker._do_refine = _guarded_do_refine
-
-
-
-
-# ==============================================================================
-# 無人聲 / 純 BGM 幻覺過濾器（阻擋 Whisper 在背景音樂下腦補的片尾字幕與雜訊）
-# ==============================================================================
-_HALLUCINATION_PATTERNS = [
-    r"시청해\s*주셔서\s*감사합니다",
-    r"구독과\s*좋아요",
-    r"MBC\s*뉴스",
-    r"KBS\s*뉴스",
-    r"SBS\s*뉴스",
-    r"자막\s*제공",
-    r"번역\s*제공",
-    r"^[\s\W_]+$",
-]
-
-def _is_asr_hallucination(text: str) -> bool:
-    t = (text or "").strip()
-    if not t:
-        return True
-    for pat in _HALLUCINATION_PATTERNS:
-        if re.search(pat, t, flags=re.IGNORECASE):
-            return True
-    return False
-
-
-
-
-# ==============================================================================
-# 串流譯文純淨度防護：若 translate_stream 輸出仍混雜 2 個以上韓文字母（如「海원은」），自動強制純繁中重譯
-# ==============================================================================
-import re as _sguard_re
-
-if "_orig_translate_stream_clean" not in globals() and "translate_stream" in globals():
-    _orig_translate_stream_clean = translate_stream
-
-    def translate_stream(*args, **kwargs):
-        res = _orig_translate_stream_clean(*args, **kwargs)
-        if isinstance(res, str) and _sguard_re.search(r"[\uac00-\ud7a3]{2,}", res):
-            args_list = list(args)
-            kw2 = dict(kwargs)
-            if len(args_list) >= 2 and isinstance(args_list[1], str):
-                args_list[1] = args_list[1] + " (全部翻譯成台灣繁體中文，不可殘留韓文字母)"
-            elif "src" in kw2 and isinstance(kw2["src"], str):
-                kw2["src"] = kw2["src"] + " (全部翻譯成台灣繁體中文，不可殘留韓文字母)"
-            retry = _orig_translate_stream_clean(*args_list, **kw2)
-            if isinstance(retry, str) and not _sguard_re.search(r"[\uac00-\ud7a3]{2,}", retry):
-                return retry
-        return res
 
 
 if __name__ == "__main__":
