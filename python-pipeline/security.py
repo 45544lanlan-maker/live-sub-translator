@@ -253,8 +253,8 @@ def restrict_file_acl_windows(path: Path) -> bool:
     try:
         res = subprocess.run(
             ["icacls", str(path), "/inheritance:r", "/grant:r", f"{principal}:(F)", "SYSTEM:(F)"],
-            capture_output=True,
-            text=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
             timeout=5,
         )
         return res.returncode == 0

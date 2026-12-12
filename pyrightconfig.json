@@ -1,0 +1,13 @@
+{
+  "venvPath": ".",
+  "venv": ".venv",
+  "extraPaths": [
+    "python-pipeline"
+  ],
+  "exclude": [
+    "**/.venv",
+    "**/Git",
+    "**/models",
+    "**/logs"
+  ]
+}

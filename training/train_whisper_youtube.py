@@ -239,6 +239,8 @@ def parse_srt_or_vtt(sub_path: Path) -> List[Dict[str, Any]]:
         if ts_idx is None:
             continue
         m = time_re.search(lines[ts_idx])
+        if m is None:
+            continue
         start_ms = _ts_to_ms(m.group(1))
         end_ms = _ts_to_ms(m.group(2))
         if end_ms <= start_ms:
@@ -285,7 +287,7 @@ def group_utterances(
         cur_start, cur_end, cur_texts = None, None, []
 
     for u in utterances:
-        if cur_start is None:
+        if cur_start is None or cur_end is None:
             cur_start = u["start_ms"]
             cur_end = u["end_ms"]
             cur_texts = [u["text"]]

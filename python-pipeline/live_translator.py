@@ -25,6 +25,13 @@ PROJECT_ROOT = _THIS_DIR.parent
 if str(_THIS_DIR) not in sys.path:
     sys.path.insert(0, str(_THIS_DIR))
 
+from gemini_audio import (
+    DEFAULT_GEMINI_AUDIO_MODEL,
+    GeminiAudioTranslator,
+    auto_normalize_audio,
+    is_gemini_api_key,
+    normalize_gemini_model,
+)
 from security import (
     redact_secrets,
     restrict_file_acl_windows,
@@ -330,7 +337,7 @@ SHORT_REPLIES = {"네", "응", "예", "はい", "うん"}
 
 
 def is_valid_speech_text(text: str) -> bool:
-    raw = (text or "").strip()
+    raw = (text or "").replace("\ufffd", "").strip()
     if not raw:
         return False
     if _HALLUCINATION_RE.search(raw):
@@ -342,9 +349,13 @@ def is_valid_speech_text(text: str) -> bool:
         return False
     if len(set(cleaned)) == 1 and len(cleaned) >= 3:  # 例如「아아아아」
         return False
-    # 阻擋 Whisper 靜音時重複同一短詞超過 3 次（如「감사합니다 감사합니다 감사합니다」）
-    words = raw.split()
-    if len(words) >= 4 and len(set(w.lower().strip(".,!?") for w in words)) == 1:
+    # 阻擋 Whisper 靜音／音樂時的單詞或片語鬼打牆重複（如「오매덫동, 열매 오매덫동, 열매...」）
+    words = [w.lower().strip(".,!?~") for w in raw.split() if w.strip(".,!?~")]
+    if len(words) >= 4 and len(set(words)) == 1:
+        return False
+    if len(words) >= 8 and len(set(words)) <= max(2, len(words) // 4):
+        return False
+    if re.search(r"(.{2,14}?)(?:[\s,、。!?]+\1){3,}", raw):
         return False
     return True
 
@@ -551,7 +562,7 @@ def resolve_ollama_model(url: str, requested: str) -> str:
             return requested
         if requested in names or f"{requested}:latest" in names:
             return requested
-        for pref in ("qwen2.5:7b", "qwen2.5:3b", "translategemma:4b", "gemma2:9b"):
+        for pref in ("qwen2.5-sub-tw:3b", "qwen2.5:7b", "qwen2.5:3b", "translategemma:4b", "gemma2:9b"):
             if pref in names:
                 print(f"[自動切換] Ollama 未安裝 {requested}，已自動切換為本機可用模型: {pref}")
                 return pref
@@ -633,7 +644,7 @@ def translate_local(url, model, lang, text, ctx_pairs, gloss_pairs, is_interim, 
         )
         return sanitize_translation(text, raw, keep)
 
-    ctx_use = [(s, t) for s, t in ctx_pairs if len(str(s).strip()) >= 5][-1:]
+    ctx_use = [(s, t) for s, t in ctx_pairs if len(str(s).strip()) >= 4][-4:]
     result = run(ctx_use, on_partial)
 
     if not is_interim and result:
@@ -658,56 +669,21 @@ def _redact(msg: str, secret: str) -> str:
 
 
 def cloud_chat(api_key: str, cloud_model: str, system: str, user: str, max_tokens: int = 220) -> str:
-    """呼叫線上 AI（Google / Groq / OpenRouter / GitHub Models / OpenAI 相容端點），強制 HTTPS 並禁止憑證重導向。"""
+    """呼叫線上 AI（Google Gemini Interactions API / Groq / OpenRouter / GitHub Models / OpenAI 相容端點），強制 HTTPS 並禁止憑證重導向。"""
     api_key = api_key.strip()
     if not api_key:
         return ""
     try:
-        if api_key.startswith(("AIza", "AQ.")):
-            model_name = cloud_model if (cloud_model and cloud_model.startswith("gemini")) else "gemini-2.0-flash"
-            model_name = re.sub(r"[^A-Za-z0-9._\-]", "", model_name) or "gemini-2.0-flash"
-            gen_cfg = {"temperature": 0.1, "maxOutputTokens": max_tokens}
-            if "2.5" in model_name:
-                gen_cfg["thinkingConfig"] = {"thinkingBudget": 0}  # 翻譯不需要思考，省下數秒延遲
-            payload = {
-                "systemInstruction": {"parts": [{"text": system}]},
-                "contents": [{"role": "user", "parts": [{"text": user}]}],
-                "generationConfig": gen_cfg,
-            }
-            # API key 放標頭而不是網址，錯誤訊息就不會把金鑰印到終端機。
-            headers = {"x-goog-api-key": api_key, "Content-Type": "application/json"}
-            endpoints = [
-                f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent",
-                f"https://aiplatform.googleapis.com/v1/publishers/google/models/{model_name}:generateContent",
-            ]
-            resp = None
-            last_err = None
-            for ep in endpoints:
-                validate_https_api_url(ep)
-                try:
-                    r = WEB_HTTP.post(ep, json=payload, headers=headers, timeout=(3, 6), allow_redirects=False)
-                    if r.status_code in (400, 401, 403, 404):
-                        last_err = RuntimeError(f"HTTP {r.status_code}: {r.text[:160]}")
-                        continue
-                    r.raise_for_status()
-                    resp = r
-                    break
-                except Exception as ex:
-                    last_err = ex
-            if resp is None:
-                raise last_err or RuntimeError("Google Gemini 端點連線失敗")
-            candidates = resp.json().get("candidates") or []
-            if not candidates:
-                return ""
-            parts = candidates[0].get("content", {}).get("parts") or []
-            return "".join(p.get("text", "") for p in parts)
+        if is_gemini_api_key(api_key):
+            tr = GeminiAudioTranslator(api_key=api_key, model=cloud_model or DEFAULT_GEMINI_AUDIO_MODEL)
+            return tr.translate_text(system=system, user=user, max_tokens=max_tokens, timeout=8.0)
 
         if api_key.startswith("gsk_"):
             base_url = "https://api.groq.com/openai/v1/chat/completions"
             oai_model = cloud_model if (cloud_model and not cloud_model.startswith("gemini")) else "llama-3.3-70b-versatile"
         elif api_key.startswith("sk-or-"):
             base_url = "https://openrouter.ai/api/v1/chat/completions"
-            oai_model = cloud_model if (cloud_model and "/" in cloud_model) else "google/gemini-2.0-flash-exp:free"
+            oai_model = cloud_model if (cloud_model and "/" in cloud_model) else "openai/gpt-4o-mini"
         elif api_key.startswith(("github_pat_", "ghp_")):
             base_url = "https://models.inference.ai.azure.com/chat/completions"
             oai_model = cloud_model if (cloud_model and not cloud_model.startswith("gemini") and "/" not in cloud_model) else "gpt-4o-mini"
@@ -781,18 +757,62 @@ class TranscriptLogger:
         self.enabled = enabled
         self.records = []
         self._lock = threading.Lock()
+        self._seen_distill = set()
         if not self.enabled:
             self.bilingual_path = None
             self.source_only_path = None
+            self.distill_path = None
             return
         log_dir.mkdir(parents=True, exist_ok=True)
         stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         self.bilingual_path = log_dir / f"transcript_{stamp}.txt"
         self.source_only_path = log_dir / f"source_only_{stamp}.txt"
+        self.distill_path = log_dir / "gemini_distill_pairs.jsonl"
         self.bilingual_path.write_text("", encoding="utf-8")
         self.source_only_path.write_text("", encoding="utf-8")
         restrict_file_acl_windows(self.bilingual_path)
         restrict_file_acl_windows(self.source_only_path)
+
+    def append_distill_pair(
+        self,
+        *,
+        lang: str,
+        src: str,
+        trn: str,
+        model: str,
+        subject: str = "",
+        prev_src: str = "",
+        prev_trn: str = "",
+    ):
+        """將線上 Gemini 的高品質翻譯自動累積為蒸餾訓練語料（僅限雲端 Gemini 輸出，不混入本機舊錯譯）。"""
+        if not self.enabled or self.distill_path is None:
+            return
+        s = (src or "").strip()
+        t = (trn or "").strip()
+        if len(s) < 3 or len(t) < 2:
+            return
+        dedup_key = norm_key(s)
+        if not dedup_key:
+            return
+        with self._lock:
+            if dedup_key in self._seen_distill:
+                return
+            self._seen_distill.add(dedup_key)
+            is_new = not self.distill_path.exists()
+            item = {
+                "ts": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                "model": model,
+                "subject": subject,
+                "lang": lang,
+                "src": s,
+                "tgt": t,
+                "prev_src": (prev_src or "").strip(),
+                "prev_tgt": (prev_trn or "").strip(),
+            }
+            with open(self.distill_path, "a", encoding="utf-8") as f:
+                f.write(json.dumps(item, ensure_ascii=False) + "\n")
+            if is_new:
+                restrict_file_acl_windows(self.distill_path)
 
     @staticmethod
     def _fmt(r) -> str:
@@ -824,17 +844,19 @@ class TranscriptLogger:
 # 翻譯工作執行緒
 # ==============================================================================
 class TranslationWorker(threading.Thread):
-    def __init__(self, ollama_url, llm_model, sub_path, logger, api_key="", cloud_model="gemini-2.0-flash",
-                 interim_interval=0.6, refine=True):
+    def __init__(self, ollama_url, llm_model, sub_path, logger, api_key="", cloud_model=DEFAULT_GEMINI_AUDIO_MODEL,
+                 interim_interval=0.6, refine=True, gemini_audio=None, fallback_rec=None):
         super().__init__(daemon=True)
         self.ollama_url = ollama_url
         self.llm_model = llm_model
         self.sub_path = sub_path
         self.logger = logger
         self.api_key = api_key.strip()
-        self.cloud_model = cloud_model.strip() or "gemini-2.0-flash"
+        self.cloud_model = cloud_model.strip() or DEFAULT_GEMINI_AUDIO_MODEL
         self.interim_interval = interim_interval
         self.refine = refine
+        self.gemini_audio = gemini_audio
+        self.fallback_rec = fallback_rec
 
         self.lock = threading.Lock()
         self.event = threading.Event()
@@ -843,7 +865,8 @@ class TranslationWorker(threading.Thread):
         self.refine_job = None
         self.latest_seq = 0
         self.next_interim_at = 0.0
-        self.context_history = deque(maxlen=4)  # (seg_tag, src, trn)
+        self.context_history = deque(maxlen=6)  # (seg_tag, src, trn)
+        self.recent_audio_srcs = deque(maxlen=4)
         self.live_src = {}
         self.live_trn = {}
         self.interim_cache = OrderedDict()      # norm(src) -> 已完整產生的即時譯文
@@ -888,12 +911,24 @@ class TranslationWorker(threading.Thread):
         with self.lock:
             self.latest_seq += 1
             self.live_src[seg_tag] = src_text
-            job = {"seq": self.latest_seq, "seg_tag": seg_tag, "lang": lang, "src": src_text, "is_final": is_final}
+            job = {"kind": "text", "seq": self.latest_seq, "seg_tag": seg_tag, "lang": lang, "src": src_text, "is_final": is_final}
             if is_final:
                 self.latest_interim = None
                 self.pending_finals.append(job)
             else:
                 self.latest_interim = job
+            self.event.set()
+
+    def submit_audio(self, seg_tag: str, lang_hint: str, audio: np.ndarray):
+        """直接送交原始 16kHz 語音片段給 Gemini 原生聽譯（失敗時自動降級本機 Whisper+Ollama）。"""
+        with self.lock:
+            self.latest_seq += 1
+            self.latest_interim = None
+            job = {"kind": "audio", "seq": self.latest_seq, "seg_tag": seg_tag, "lang": lang_hint, "audio": audio, "is_final": True}
+            # 若網路延遲導致堆積超過 4 段，丟棄最舊段落避免字幕無限落後
+            while len(self.pending_finals) >= 4:
+                self.pending_finals.popleft()
+            self.pending_finals.append(job)
             self.event.set()
 
     def _has_pending_finals(self) -> bool:
@@ -902,6 +937,9 @@ class TranslationWorker(threading.Thread):
 
     def _cloud_ready(self) -> bool:
         return bool(self.api_key) and time.monotonic() >= self.cloud_off_until
+
+    def direct_audio_ready(self) -> bool:
+        return self.gemini_audio is not None and self._cloud_ready()
 
     # ---- 主迴圈 --------------------------------------------------------------
     def run(self):
@@ -935,7 +973,10 @@ class TranslationWorker(threading.Thread):
 
             try:
                 if job is not None:
-                    self._process_job(job)
+                    if job.get("kind") == "audio":
+                        self._process_audio_job(job)
+                    else:
+                        self._process_job(job)
                 else:
                     self._do_refine(refine_job)
             except Exception as ex:
@@ -944,11 +985,86 @@ class TranslationWorker(threading.Thread):
                 if job is not None and not job["is_final"]:
                     self.next_interim_at = time.monotonic() + self.interim_interval
 
+    def _all_active_glossary(self) -> list:
+        merged = OrderedDict()
+        for k, v in SUBJECT_GLOSSARY.items():
+            merged[k] = v
+        for k, v in CUSTOM_GLOSSARY.items():
+            if k not in merged:
+                merged[k] = v
+        return list(merged.items())[:45]
+
+    def _process_audio_job(self, job):
+        """原生音訊直譯通道：優先由 Gemini 直接聆聽音訊輸出雙語字幕；失敗即無縫以本機 Whisper+Ollama 接手。"""
+        t0 = time.monotonic()
+        seg_tag, lang_hint, audio = job["seg_tag"], job["lang"], job["audio"]
+        with self.lock:
+            ctx_pairs = [(s, t) for _, s, t in self.context_history if len(s.strip()) >= 3][-4:]
+        gloss_pairs = self._all_active_glossary()
+        keep = [v for _, v in gloss_pairs]
+
+        if self.direct_audio_ready():
+            try:
+                src, trn, det_lang, is_speech = self.gemini_audio.translate_audio(
+                    audio=audio,
+                    lang_hint=lang_hint,
+                    ctx_pairs=ctx_pairs,
+                    gloss_pairs=gloss_pairs,
+                    subject_info=SUBJECT_INFO,
+                    timeout=10.0,
+                )
+                if not is_speech:
+                    return
+                src = src.replace("\ufffd", "").strip()
+                trn = sanitize_translation(src, trn, keep)
+                if not trn or (src and not is_valid_speech_text(src)):
+                    return
+                if src and is_duplicate_utterance(src, self.recent_audio_srcs):
+                    return
+                if src:
+                    self.recent_audio_srcs.append(src)
+                lang = det_lang or lang_hint or "auto"
+                elapsed_ms = int((time.monotonic() - t0) * 1000)
+                label = f"🎙 Gemini 原生聽譯 ({self.gemini_audio.model})"
+                with self.lock:
+                    self.live_src[seg_tag] = src
+                    self.live_trn[seg_tag] = trn
+                    self.context_history.append((seg_tag, src, trn))
+                    while len(self.live_src) > 30:
+                        oldest = next(iter(self.live_src))
+                        self.live_src.pop(oldest, None)
+                        self.live_trn.pop(oldest, None)
+                self.logger.append_sentence(seg_tag, lang, src, trn)
+                if not has_untranslated_leak(trn, lang, keep):
+                    p_src, p_trn = ctx_pairs[-1] if ctx_pairs else ("", "")
+                    self.logger.append_distill_pair(
+                        lang=lang, src=src, trn=trn, model=self.gemini_audio.model,
+                        subject=SUBJECT_INFO.get("subject", ""), prev_src=p_src, prev_trn=p_trn,
+                    )
+                self._write(seg_tag, "final", lang, src, trn, self._history_items(seg_tag), "cloud", label, latency_ms=elapsed_ms)
+                print(f"[{seg_tag}] [🎙 Gemini 聽譯 {elapsed_ms}ms] ({lang}) {src}\n    => {trn}")
+                return
+            except Exception as g_ex:
+                msg = str(g_ex)
+                # 401/403 為金鑰權限問題，延長冷卻 5 分鐘避免每句卡住；其餘暫時性錯誤冷卻 30 秒
+                cooldown = 300 if ("401" in msg or "403" in msg) else 30
+                self.cloud_off_until = time.monotonic() + cooldown
+                if not self._cloud_warned:
+                    self._cloud_warned = True
+                    print(f"[提示] Gemini 原生音訊暫時無法連線（已無縫切換本機 Whisper+Ollama 備援，{cooldown} 秒後重試）: {msg}")
+
+        # 零遺漏本機熱備援：直接用本機 Whisper + Ollama 接手同一段音訊
+        if self.fallback_rec is not None:
+            text, lang, _ = self.fallback_rec.transcribe(audio, final=True)
+            if text and is_valid_speech_text(text) and not is_duplicate_utterance(text, self.recent_audio_srcs):
+                self.recent_audio_srcs.append(text)
+                self._process_job({"kind": "text", "seq": job["seq"], "seg_tag": seg_tag, "lang": lang, "src": text, "is_final": True})
+
     def _process_job(self, job):
         t0 = time.monotonic()
         seg_tag, lang, src, is_final = job["seg_tag"], job["lang"], job["src"], job["is_final"]
         with self.lock:
-            ctx_pairs = [(s, t) for _, s, t in self.context_history if len(s.strip()) >= 5][-1:]
+            ctx_pairs = [(s, t) for _, s, t in self.context_history if len(s.strip()) >= 4][-4:]
         gloss_pairs = select_glossary(src)
         keep = [v for _, v in gloss_pairs]
         key = norm_key(src)
@@ -1051,6 +1167,12 @@ class TranslationWorker(threading.Thread):
                 self.live_trn.pop(oldest, None)
 
         self.logger.append_sentence(seg_tag, lang, src, trn)
+        if engine == "cloud" and self.cloud_model.lower().startswith("gemini") and not has_untranslated_leak(trn, lang, keep):
+            p_src, p_trn = ctx_pairs[-1] if ctx_pairs else ("", "")
+            self.logger.append_distill_pair(
+                lang=lang, src=src, trn=trn, model=self.cloud_model,
+                subject=SUBJECT_INFO.get("subject", ""), prev_src=p_src, prev_trn=p_trn,
+            )
         self._write(seg_tag, "final", lang, src, trn, self._history_items(seg_tag), engine, label, latency_ms=elapsed_ms)
         who = "☁ 線上 AI" if engine == "cloud" else ("⚡ 秒翻" if label.startswith("⚡") else "💻 本機 Ollama")
         print(f"[{seg_tag}] [{who} {elapsed_ms}ms] ({lang}) {src}\n    => {trn}")
@@ -1141,15 +1263,17 @@ class Recognizer:
     def transcribe(self, audio: np.ndarray, final: bool):
         """回傳 (全文, 語言, [Seg])。final=True 使用 beam search + VAD，final=False 為快速預覽。"""
         lang = self.fixed_lang or (None if final else self.lang_cache)
+        audio_in = auto_normalize_audio(audio)
         kwargs = dict(
             language=lang,
             initial_prompt=self.prompt,
             beam_size=self.beam if final else 1,
             best_of=min(2, self.beam) if final else 1,
             temperature=(0.0, 0.2) if final else 0.0,   # 定稿時辨識品質不佳才升溫重試
-            repetition_penalty=1.05,                    # 過高(1.15)+no_repeat_ngram 會吃掉真實的疊字與附和
-            compression_ratio_threshold=2.4,
-            log_prob_threshold=-1.0,
+            repetition_penalty=1.12,                    # 防止直播背景音觸發重複詞鬼打牆
+            no_repeat_ngram_size=3,
+            compression_ratio_threshold=2.0,
+            log_prob_threshold=-0.95,
             no_speech_threshold=0.6,
             condition_on_previous_text=False,
             vad_filter=final,
@@ -1157,9 +1281,9 @@ class Recognizer:
         )
         for attempt in range(2):
             try:
-                segments, info = self.model.transcribe(audio, **kwargs)
+                segments, info = self.model.transcribe(audio_in, **kwargs)
                 segs = [
-                    Seg(s.start, s.end, s.text)
+                    Seg(s.start, s.end, s.text.replace("\ufffd", ""))
                     for s in segments
                     if not (s.no_speech_prob > 0.8 and s.avg_logprob < -1.0)  # 靜音幻聽
                 ]
@@ -1175,7 +1299,7 @@ class Recognizer:
         detected = self.fixed_lang or info.language
         if final and not self.fixed_lang and getattr(info, "language_probability", 0) >= 0.8:
             self.lang_cache = info.language
-        text = "".join(s.text for s in segs).strip()
+        text = "".join(s.text for s in segs).replace("\ufffd", "").strip()
         return text, detected, segs
 
 
@@ -1285,6 +1409,18 @@ class LivePipeline:
         self.blocks.append(block)
         self.since_eval += 1
         self.silence = 0 if is_voice else self.silence + 1
+
+        # Gemini 原生音訊直譯模式：跳過本機 Whisper 預覽，語句停頓（~0.38s）或達上限即送出整段乾淨音訊
+        if self.worker.direct_audio_ready():
+            at_max = len(self.blocks) >= self.max_blocks
+            direct_pause = SHORT_PAUSE_BLOCKS + 2  # ~0.38 秒自然停頓
+            if (self.silence >= direct_pause and len(self.blocks) >= 6) or at_max:
+                audio_clip = np.concatenate(self.blocks)
+                tag = self._tag()
+                self.seg_id += 1
+                self.worker.submit_audio(tag, self.rec.fixed_lang or "", audio_clip)
+                self._reset()
+            return
 
         if backlog > BACKLOG_LIMIT:
             now = time.monotonic()
@@ -1396,7 +1532,9 @@ def main():
     parser.add_argument("--subject", default="", help="正在觀看的直播主或團體名稱（自動聯網抓詞庫）")
     parser.add_argument("--refresh-glossary", action="store_true", help="忽略 7 天內的詞庫快取，重新聯網抓取")
     parser.add_argument("--api-key", default="", help="（不建議透過命令列傳入）請改用環境變數 ONLINE_AI_API_KEY")
-    parser.add_argument("--cloud-model", default=os.getenv("ONLINE_AI_MODEL", "gemini-2.0-flash"), help="線上 AI 模型名稱")
+    parser.add_argument("--cloud-model", default=os.getenv("ONLINE_AI_MODEL", DEFAULT_GEMINI_AUDIO_MODEL), help="線上 AI 模型名稱")
+    parser.add_argument("--audio-engine", default="auto", choices=["auto", "gemini", "local"],
+                        help="語音翻譯管線架構: auto（有 Gemini Key 時啟用原生音訊直譯＋本機備援）、gemini、local")
     parser.add_argument("--allow-remote-ollama", action="store_true", help="明確允許連線至非本機的 HTTPS Ollama 伺服器")
     parser.add_argument("--no-save-transcript", action="store_true", help="隱私無痕模式：不將逐字稿寫入硬碟")
     args = parser.parse_args()
@@ -1530,9 +1668,27 @@ def main():
         rec.warmup()
         ollama_fut.result()
 
+    gemini_audio_engine = None
+    if args.audio_engine != "local" and is_gemini_api_key(args.api_key):
+        cand_model, mig_note = normalize_gemini_model(args.cloud_model)
+        if mig_note:
+            print(f"[模型升級] {mig_note}")
+        args.cloud_model = cand_model
+        cand_engine = GeminiAudioTranslator(api_key=args.api_key, model=cand_model)
+        ok_probe, probe_msg = cand_engine.probe(timeout=8.0)
+        if ok_probe:
+            gemini_audio_engine = cand_engine
+            print(f"[OK] {probe_msg}（已啟用「原生聽音訊直譯」模式，本機 Whisper+Ollama 待命熱備援）")
+        else:
+            print(f"[警告] Gemini 原生音訊驗證失敗，本次將自動使用本機 Whisper+Ollama：{probe_msg}")
+            if "401" in probe_msg or "403" in probe_msg:
+                # 金鑰權限無效時直接關閉雲端重試，避免每句重複 403
+                args.api_key = ""
+
     worker = TranslationWorker(
         args.ollama_url, args.llm, sub_path, logger, api_key=args.api_key, cloud_model=args.cloud_model,
         interim_interval=args.interim_interval, refine=not args.no_refine,
+        gemini_audio=gemini_audio_engine, fallback_rec=rec,
     )
     worker.start()
 
@@ -1555,7 +1711,10 @@ def main():
     pipeline = LivePipeline(rec, worker, args.vad_threshold, args.max_seg_sec)
 
     asr_short = Path(args.asr_model).name
-    status("status-ready", "ready", f"模型已就緒 ({asr_short} + {args.llm})", "準備好了！播放影片即可自動即時翻譯")
+    if gemini_audio_engine is not None:
+        status("status-ready", "ready", f"🎙 Gemini 原生聽譯 ({gemini_audio_engine.model}) · 本機備援就緒", "準備好了！播放影片即可進行高精準原音直譯")
+    else:
+        status("status-ready", "ready", f"模型已就緒 ({asr_short} + {args.llm})", "準備好了！播放影片即可自動即時翻譯")
     print("完整句偵測換行＋語音內文存檔＋跨句語意校準已啟動！按 Ctrl + C 結束。\n")
 
     with sd.InputStream(samplerate=SAMPLE_RATE, blocksize=BLOCK_SIZE, channels=1, dtype="float32",

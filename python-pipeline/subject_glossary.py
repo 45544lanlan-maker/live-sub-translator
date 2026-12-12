@@ -81,9 +81,9 @@ def _to_tw(text: str) -> str:
 
 
 def subject_slug(subject: str) -> str:
-    """將直播主／團體名稱轉為安全的本機快取檔名（不含路徑字元）。"""
+    """將直播主／團體名稱轉為安全的本機快取檔名（不含路徑字元，ASCII 統一小寫避免重複檔名）。"""
     clean = sanitize_subject(subject, max_len=60)
-    safe = re.sub(r"[^0-9A-Za-z\u4e00-\u9fff\uac00-\ud7a3\u3040-\u30ff_-]+", "_", clean).strip("_")
+    safe = re.sub(r"[^0-9A-Za-z\u4e00-\u9fff\uac00-\ud7a3\u3040-\u30ff_-]+", "_", clean).strip("_").lower()
     digest = hashlib.sha256(clean.lower().encode("utf-8")).hexdigest()[:8]
     if not safe:
         return f"subject_{digest}"
@@ -448,18 +448,21 @@ def fetch_subject_glossary_bundle(
         if 1 <= len(ks) <= 25 and 1 <= len(vs) <= 25 and ks.lower() != vs.lower():
             final_terms[ks] = vs
 
-    # 自動確認 Ollama 模型存在（若選擇了純翻譯模型或未安裝的模型，自動切換為本機可用通用對話模型）
+    # 自動選擇最適合 JSON 詞庫萃取的較大模型（避開純翻譯／微調單行字幕小模型，避免錯譯成員名）
     extract_model = llm_model
     try:
         tr = LOCAL_HTTP.get(f"{safe_ollama}/api/tags", timeout=3, allow_redirects=False)
         if tr.status_code == 200:
             installed = [m.get("name", "") for m in tr.json().get("models", [])]
+            low_m = (llm_model or "").lower()
             need_switch = (
-                "translategemma" in (llm_model or "").lower()
+                "translategemma" in low_m
+                or "sub-tw" in low_m
+                or ":3b" in low_m
                 or (installed and llm_model not in installed and f"{llm_model}:latest" not in installed)
             )
             if need_switch:
-                for pref in ("qwen2.5:7b", "qwen2.5:3b", "gemma2:9b"):
+                for pref in ("qwen2.5:7b", "gemma2:9b", "qwen2.5:3b"):
                     if pref in installed:
                         extract_model = pref
                         break

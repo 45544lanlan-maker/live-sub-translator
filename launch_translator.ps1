@@ -238,7 +238,7 @@ $script:RuntimeLog  = Join-Path $workDir "logs\runtime.log"
                                         </StackPanel>
                                     </Border>
                                 </StackPanel>
-                                <TextBlock Text="本機微調 Whisper + 雙引擎即時雙語字幕 · 快捷鍵 1-4 切換語言 · Enter 啟動"
+                                <TextBlock Text="Gemini 原生聽音訊直譯 ＋ 本機微調 Whisper/Ollama 熱備援 · 快捷鍵 1-4 切換語言 · Enter 啟動"
                                            Foreground="#94A7C4"
                                            FontFamily="Microsoft JhengHei UI"
                                            FontSize="11.5"
@@ -342,7 +342,6 @@ $script:RuntimeLog  = Join-Path $workDir "logs\runtime.log"
                                 <TextBlock Text="語音辨識模型 (Whisper)" Foreground="#7DD3FC" FontFamily="Microsoft JhengHei UI" FontSize="11" FontWeight="Bold" Margin="0,0,0,5"/>
                                 <ComboBox x:Name="AsrModelBox" SelectedIndex="0" Height="29" FontFamily="Microsoft JhengHei UI" FontSize="11.5">
                                     <ComboBoxItem Content="whisper-large-v3-turbo-ko (微調專屬)" Tag="models\whisper-large-v3-turbo-ko-ct2"/>
-                                    <ComboBoxItem Content="large-v3-turbo (官方預設)" Tag="large-v3-turbo"/>
                                     <ComboBoxItem Content="large-v3 (最高精度)" Tag="large-v3"/>
                                     <ComboBoxItem Content="medium (較省顯存)" Tag="medium"/>
                                 </ComboBox>
@@ -351,8 +350,8 @@ $script:RuntimeLog  = Join-Path $workDir "logs\runtime.log"
                             <StackPanel Grid.Column="2">
                                 <TextBlock Text="本機翻譯引擎 (Ollama)" Foreground="#C4B5FD" FontFamily="Microsoft JhengHei UI" FontSize="11" FontWeight="Bold" Margin="0,0,0,5"/>
                                 <ComboBox x:Name="ModelBox" SelectedIndex="0" Height="29" FontFamily="Microsoft JhengHei UI" FontSize="11.5">
+                                    <ComboBoxItem Content="qwen2.5-sub-tw:3b (微調專屬 · 極速)" Tag="qwen2.5-sub-tw:3b"/>
                                     <ComboBoxItem Content="qwen2.5:7b (推薦均衡)" Tag="qwen2.5:7b"/>
-                                    <ComboBoxItem Content="qwen2.5:3b (極速最順暢)" Tag="qwen2.5:3b"/>
                                     <ComboBoxItem Content="translategemma:4b (Google)" Tag="translategemma:4b"/>
                                     <ComboBoxItem Content="gemma2:9b (高精準)" Tag="gemma2:9b"/>
                                 </ComboBox>
@@ -459,22 +458,23 @@ $script:RuntimeLog  = Join-Path $workDir "logs\runtime.log"
                                 <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
                             <StackPanel Grid.Column="0">
-                                <TextBlock Text="☁ 雲端精修引擎（選用）" Foreground="#F9A8D4" FontFamily="Microsoft JhengHei UI" FontSize="11" FontWeight="Bold" Margin="0,0,0,5"/>
+                                <TextBlock Text="🎙 雲端原生聽譯 / 精修引擎" Foreground="#F9A8D4" FontFamily="Microsoft JhengHei UI" FontSize="11" FontWeight="Bold" Margin="0,0,0,5"/>
                                 <ComboBox x:Name="CloudModelBox" SelectedIndex="0" IsEnabled="True" Height="29" FontFamily="Microsoft JhengHei UI" FontSize="11.5">
+                                    <ComboBoxItem Content="⚡ Gemini 3.5 Flash-Lite (原生聽譯·極速推薦)" Tag="gemini-3.5-flash-lite"/>
+                                    <ComboBoxItem Content="🎙 Gemini 4 Hydrogen (原生聽譯·高精準)" Tag="gemini-4-hydrogen"/>
                                     <ComboBoxItem Content="GitHub Models (GPT-4o mini)" Tag="gpt-4o-mini"/>
-                                    <ComboBoxItem Content="Google Gemini (2.0 Flash)" Tag="gemini-2.0-flash"/>
                                     <ComboBoxItem Content="Groq Llama 3.3 70B" Tag="llama-3.3-70b-versatile"/>
-                                    <ComboBoxItem Content="OpenRouter (Free)" Tag="google/gemini-2.0-flash-exp:free"/>
                                 </ComboBox>
                             </StackPanel>
                             <StackPanel Grid.Column="2">
                                 <Grid Margin="0,0,0,5">
-                                    <TextBlock Text="線上 AI API Key（留空則純本機執行）" Foreground="#A8B8D0" FontFamily="Microsoft JhengHei UI" FontSize="11" FontWeight="SemiBold"/>
-                                    <TextBlock Text="🔐 DPAPI 本機加密保護" Foreground="#6EE7B7" FontFamily="Microsoft JhengHei UI" FontSize="10.5" FontWeight="Bold" HorizontalAlignment="Right"/>
+                                    <TextBlock Text="Gemini / 雲端 API Key（填 AIza / AQ 即啟用原生聽譯）" Foreground="#A8B8D0" FontFamily="Microsoft JhengHei UI" FontSize="11" FontWeight="SemiBold"/>
+                                    <TextBlock Text="🔐 DPAPI 加密" Foreground="#6EE7B7" FontFamily="Microsoft JhengHei UI" FontSize="10.5" FontWeight="Bold" HorizontalAlignment="Right"/>
                                 </Grid>
                                 <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
                                         <ColumnDefinition Width="30"/>
                                     </Grid.ColumnDefinitions>
                                     <PasswordBox x:Name="ApiKeyBox"
@@ -487,9 +487,24 @@ $script:RuntimeLog  = Join-Path $workDir "logs\runtime.log"
                                                  CaretBrush="#38BDF8"
                                                  FontFamily="Consolas"
                                                  FontSize="12"
-                                                 ToolTip="以 Windows DPAPI 綁定本機帳戶加密儲存，絕不寫入明文或暴露於命令列"/>
-                                    <Button x:Name="ClearKeyBtn"
+                                                 ToolTip="填入 Google AI Studio Gemini API Key (AIza...) 立即啟用原生聽音訊直譯；以 Windows DPAPI 加密儲存"/>
+                                    <Button x:Name="TestKeyBtn"
                                             Grid.Column="1"
+                                            Content="🔑 測試"
+                                            Height="29"
+                                            Padding="8,0"
+                                            Margin="5,0,0,0"
+                                            Background="#1A365D"
+                                            Foreground="#7DD3FC"
+                                            BorderBrush="#38BDF8"
+                                            BorderThickness="1"
+                                            FontFamily="Microsoft JhengHei UI"
+                                            FontSize="11"
+                                            FontWeight="Bold"
+                                            Cursor="Hand"
+                                            ToolTip="立即測試目前的 Gemini API Key 是否可連線至原生音訊翻譯引擎"/>
+                                    <Button x:Name="ClearKeyBtn"
+                                            Grid.Column="2"
                                             Content="✕"
                                             Height="29"
                                             Margin="5,0,0,0"
@@ -555,9 +570,10 @@ $script:RuntimeLog  = Join-Path $workDir "logs\runtime.log"
                 <Grid>
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Center">
                         <Button x:Name="LogsBtn" Content="📂 逐字稿" Style="{StaticResource ToolPillBtn}"/>
-                        <Button x:Name="GlossaryBtn" Content="✨ 自訂詞庫" Foreground="#7DD3FC" Style="{StaticResource ToolPillBtn}"/>
-                        <Button x:Name="RuntimeLogBtn" Content="📟 運行日誌" Foreground="#6EE7B7" Style="{StaticResource ToolPillBtn}" ToolTip="檢視背景語音辨識與翻譯日誌"/>
-                        <Button x:Name="ClearLogsBtn" Content="🗑 清空" Foreground="#FCA5A5" Margin="0" Style="{StaticResource ToolPillBtn}"/>
+                        <Button x:Name="GlossaryBtn" Content="✨ 詞庫" Foreground="#7DD3FC" Style="{StaticResource ToolPillBtn}" ToolTip="編輯全域固定詞庫 (CUSTOM_GLOSSARY)"/>
+                        <Button x:Name="DistillBtn" Content="🧠 蒸餾訓練" Foreground="#FDE68A" Style="{StaticResource ToolPillBtn}" ToolTip="使用線上 Gemini 累積的高品質翻譯紀錄，反哺微調本機 Ollama 模型（完成後自動清理暫存）"/>
+                        <Button x:Name="RuntimeLogBtn" Content="📟 日誌" Foreground="#6EE7B7" Style="{StaticResource ToolPillBtn}" ToolTip="檢視背景語音辨識與翻譯日誌"/>
+                        <Button x:Name="ClearLogsBtn" Content="🗑" Foreground="#FCA5A5" Margin="0" Style="{StaticResource ToolPillBtn}" ToolTip="清空逐字稿文字檔"/>
                     </StackPanel>
                     <Button x:Name="ToggleBtn"
                             Content="▶ 啟動即時翻譯"
@@ -625,11 +641,13 @@ $subjectStatusBar  = $window.FindName("SubjectStatusBar")
 $subjectStatusText = $window.FindName("SubjectStatusText")
 $logsBtn         = $window.FindName("LogsBtn")
 $glossaryBtn     = $window.FindName("GlossaryBtn")
+$distillBtn      = $window.FindName("DistillBtn")
 $runtimeLogBtn   = $window.FindName("RuntimeLogBtn")
 $clearLogsBtn    = $window.FindName("ClearLogsBtn")
 $toggleBtn         = $window.FindName("ToggleBtn")
 $cloudModelBox     = $window.FindName("CloudModelBox")
 $apiKeyBox         = $window.FindName("ApiKeyBox")
+$testKeyBtn        = $window.FindName("TestKeyBtn")
 $clearKeyBtn       = $window.FindName("ClearKeyBtn")
 $privacyModeChk    = $window.FindName("PrivacyModeChk")
 $subFontSlider     = $window.FindName("SubFontSlider")
@@ -748,9 +766,10 @@ function Select-ComboByTag($combo, [string]$tagVal) {
     }
 }
 
-# 若本機尚未存在微調後的 Whisper 模型，預設退回 large-v3-turbo
+# 若本機尚未存在微調後的 Whisper 模型，將第一項自動退回官方 large-v3-turbo（避免選單同時出現兩個 turbo）
 if (-not (Test-Path -LiteralPath (Join-Path $workDir "models\whisper-large-v3-turbo-ko-ct2\model.bin"))) {
-    $asrModelBox.SelectedIndex = 1
+    $asrModelBox.Items[0].Content = "large-v3-turbo (官方預設)"
+    $asrModelBox.Items[0].Tag     = "large-v3-turbo"
 }
 
 $configFile = Join-Path $workDir "logs\app_config.json"
@@ -765,7 +784,11 @@ if (Test-Path -LiteralPath $configFile) {
             $apiKeyBox.Password = [string]$cfg.apiKey
             $migratedPlaintext = $true
         }
-        if ($cfg.cloudModel) { Select-ComboByTag $cloudModelBox ([string]$cfg.cloudModel) }
+        if ($cfg.cloudModel) {
+            $cm = [string]$cfg.cloudModel
+            if ($cm -match '^gemini-(1\.|2\.)') { $cm = "gemini-4-hydrogen" }
+            Select-ComboByTag $cloudModelBox $cm
+        }
         if ($cfg.asrModel)   { Select-ComboByTag $asrModelBox ([string]$cfg.asrModel) }
         if ($cfg.llmModel)   { Select-ComboByTag $modelBox ([string]$cfg.llmModel) }
         if ($cfg.perfMode)   { Select-ComboByTag $perfModeBox ([string]$cfg.perfMode) }
@@ -786,16 +809,17 @@ if (Test-Path -LiteralPath $configFile) {
     } catch {}
 }
 
-# 載入直播主歷史名單
+# 載入直播主歷史名單（不分大小寫去重）
 $historyFile = Join-Path $workDir "logs\streamer_history.json"
 $script:StreamerHistory = [System.Collections.Generic.List[string]]::new()
+$seenHistory = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
 if (Test-Path -LiteralPath $historyFile) {
     try {
         $loaded = [System.IO.File]::ReadAllText($historyFile, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
         foreach ($entry in @($loaded)) {
-            $val = [string]$entry
-            if (-not [string]::IsNullOrWhiteSpace($val) -and -not $script:StreamerHistory.Contains($val.Trim())) {
-                $script:StreamerHistory.Add($val.Trim())
+            $val = ([string]$entry).Trim()
+            if (-not [string]::IsNullOrWhiteSpace($val) -and $seenHistory.Add($val)) {
+                $script:StreamerHistory.Add($val)
             }
         }
     } catch {}
@@ -927,7 +951,7 @@ $statusWarnBrush    = New-FrozenBrush "#FDE68A"
 function Get-SubjectSlug([string]$subject) {
     $clean = ($subject -replace '[\x00-\x1f<>`"\\]+', ' ').Trim()
     if ($clean.Length -gt 60) { $clean = $clean.Substring(0, 60) }
-    $safe = ($clean -replace '[^0-9A-Za-z\u4e00-\u9fff\uac00-\ud7a3\u3040-\u30ff_-]+', '_').Trim('_')
+    $safe = ($clean -replace '[^0-9A-Za-z\u4e00-\u9fff\uac00-\ud7a3\u3040-\u30ff_-]+', '_').Trim('_').ToLowerInvariant()
     $sha = [System.Security.Cryptography.SHA256]::Create()
     $bytes = [System.Text.Encoding]::UTF8.GetBytes($clean.ToLowerInvariant())
     $hash = ([BitConverter]::ToString($sha.ComputeHash($bytes)) -replace '-', '').ToLowerInvariant().Substring(0, 8)
@@ -944,17 +968,20 @@ function Get-SubjectGlossaryFile([string]$subject) {
 
 function Save-StreamerHistory([string]$subjectName) {
     if ([string]::IsNullOrWhiteSpace($subjectName)) { return }
+    $cleanName = $subjectName.Trim()
     $updatedList = [System.Collections.Generic.List[string]]::new()
-    $updatedList.Add($subjectName)
+    $seen = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+    if ($seen.Add($cleanName)) { $updatedList.Add($cleanName) }
     foreach ($oldItem in $script:StreamerHistory) {
-        if ($oldItem -ne $subjectName -and $updatedList.Count -lt 15) {
-            $updatedList.Add($oldItem)
+        $trimmed = ([string]$oldItem).Trim()
+        if (-not [string]::IsNullOrWhiteSpace($trimmed) -and $seen.Add($trimmed) -and $updatedList.Count -lt 15) {
+            $updatedList.Add($trimmed)
         }
     }
     $script:StreamerHistory = $updatedList
     $subjectBox.Items.Clear()
     foreach ($item in $script:StreamerHistory) { [void]$subjectBox.Items.Add($item) }
-    $subjectBox.Text = $subjectName
+    $subjectBox.Text = $cleanName
     $logDir = Split-Path -Parent $historyFile
     if (-not (Test-Path -LiteralPath $logDir)) { New-Item -ItemType Directory -Path $logDir | Out-Null }
     $jsonOut = ConvertTo-Json -InputObject @($updatedList) -Depth 2
@@ -1194,6 +1221,14 @@ function Show-SubjectGlossaryDialog {
         $k = ($newKeyBox.Text -replace '[\x00-\x1f<>`"\\]+', ' ').Trim()
         $v = ($newValBox.Text -replace '[\x00-\x1f<>`"\\]+', ' ').Trim()
         if ([string]::IsNullOrWhiteSpace($k) -or [string]::IsNullOrWhiteSpace($v)) { return }
+        $existingKey = $null
+        foreach ($ek in @($termsMap.Keys)) {
+            if ([string]::Equals([string]$ek, $k, [System.StringComparison]::OrdinalIgnoreCase)) {
+                $existingKey = [string]$ek
+                break
+            }
+        }
+        if ($null -ne $existingKey -and $existingKey -ne $k) { $termsMap.Remove($existingKey) }
         $termsMap[$k] = $v
         $newKeyBox.Text = ""
         $newValBox.Text = ""
@@ -1238,6 +1273,54 @@ function Show-SubjectGlossaryDialog {
 
 $viewGlossaryBtn.Add_Click({
     Show-SubjectGlossaryDialog
+})
+
+$testKeyBtn.Add_Click({
+    $k = $apiKeyBox.Password.Trim()
+    if ([string]::IsNullOrWhiteSpace($k)) {
+        [System.Windows.MessageBox]::Show("請先貼上 Google AI Studio Gemini API Key（AIza... 開頭）。`n免費申請網址：https://aistudio.google.com/apikey", "測試連線", "OK", "Information") | Out-Null
+        return
+    }
+    $cloudSel = $cloudModelBox.SelectedItem
+    $cloudModelVal = if ($cloudSel -and $cloudSel.Tag) { [string]$cloudSel.Tag } else { "gemini-4-hydrogen" }
+    $testKeyBtn.IsEnabled = $false
+    $testKeyBtn.Content = "⏳ 測試中"
+    try {
+        $pyExe = Join-Path $workDir ".venv\Scripts\python.exe"
+        $gAudio = Join-Path $workDir "python-pipeline\gemini_audio.py"
+        $psi = New-Object System.Diagnostics.ProcessStartInfo
+        $psi.FileName = $pyExe
+        $psi.Arguments = "-u -X utf8 $(Format-WinArg $gAudio) --test-key --model $(Format-WinArg $cloudModelVal)"
+        $psi.WorkingDirectory = $workDir
+        $psi.UseShellExecute = $false
+        $psi.CreateNoWindow = $true
+        $psi.RedirectStandardOutput = $true
+        $psi.RedirectStandardError = $true
+        $psi.StandardOutputEncoding = [System.Text.Encoding]::UTF8
+        $psi.StandardErrorEncoding = [System.Text.Encoding]::UTF8
+        $psi.EnvironmentVariables["PYTHONUTF8"] = "1"
+        $psi.EnvironmentVariables["ONLINE_AI_API_KEY"] = $k
+        $p = [System.Diagnostics.Process]::Start($psi)
+        $outTxt = $p.StandardOutput.ReadToEnd()
+        $errTxt = $p.StandardError.ReadToEnd()
+        $p.WaitForExit(15000) | Out-Null
+        if (-not $p.HasExited) { try { $p.Kill() } catch {} }
+        $msg = "連線測試未回傳結果：$errTxt"
+        $icon = "Warning"
+        if (-not [string]::IsNullOrWhiteSpace($outTxt)) {
+            try {
+                $res = $outTxt.Trim() | ConvertFrom-Json
+                $msg = [string]$res.message
+                if ($res.ok) { $icon = "Information" }
+            } catch { $msg = $outTxt.Trim() }
+        }
+        [System.Windows.MessageBox]::Show($msg, "Gemini 原生音訊連線測試", "OK", $icon) | Out-Null
+    } catch {
+        [System.Windows.MessageBox]::Show("測試執行失敗：$($_.Exception.Message)", "連線測試", "OK", "Error") | Out-Null
+    } finally {
+        $testKeyBtn.IsEnabled = $true
+        $testKeyBtn.Content = "🔑 測試"
+    }
 })
 
 $clearKeyBtn.Add_Click({
@@ -1339,7 +1422,7 @@ function Start-TranslationEngine {
 
     $apiKeyVal = $apiKeyBox.Password.Trim()
     $cloudSel = $cloudModelBox.SelectedItem
-    $cloudModelVal = if ($cloudSel -and $cloudSel.Tag) { [string]$cloudSel.Tag } else { "gemini-2.0-flash" }
+    $cloudModelVal = if ($cloudSel -and $cloudSel.Tag) { [string]$cloudSel.Tag } else { "gemini-4-hydrogen" }
     $privacyVal = [bool]$privacyModeChk.IsChecked
 
     Save-AppConfig $apiKeyVal $cloudModelVal $asrModelVal $llmModel $perfModeVal $selectedLang $privacyVal
@@ -1467,6 +1550,47 @@ $glossaryBtn.Add_Click({
     } else {
         Start-Process -FilePath "notepad.exe" -ArgumentList "`"$pyFile`""
     }
+})
+
+$distillBtn.Add_Click({
+    $distillFile = Join-Path $workDir "logs\gemini_distill_pairs.jsonl"
+    $count = 0
+    if (Test-Path -LiteralPath $distillFile) {
+        try {
+            $lines = [System.IO.File]::ReadAllLines($distillFile, [System.Text.Encoding]::UTF8)
+            foreach ($ln in $lines) {
+                if (-not [string]::IsNullOrWhiteSpace($ln)) { $count++ }
+            }
+        } catch {}
+    }
+    if ($count -lt 10) {
+        [System.Windows.MessageBox]::Show(
+            "目前已收集 $count 句線上 Gemini 黃金翻譯語料（logs\gemini_distill_pairs.jsonl）。`n`n請先取消勾選「隱私無痕模式」，用 Gemini 原生聽譯觀看直播累積至少 100~300 句後再啟動蒸餾訓練，本機 Ollama 模型才能明顯變準！",
+            "Gemini 蒸餾訓練本機模型",
+            "OK",
+            "Information"
+        ) | Out-Null
+        return
+    }
+    $hint = if ($count -lt 100) {
+        "⚠️ 目前僅累積 $count 句（建議累積達 100~300 句效果最佳，約觀看 30~60 分鐘直播）。`n本次將自動混入 600 句口語保底語料並將 Gemini 語料加權 2 倍。"
+    } else {
+        "✨ 語料數量充足（共 $count 句 Gemini 黃金翻譯）！將以 QLoRA 蒸餾訓練並更新本機 Ollama 模型 qwen2.5-sub-tw:3b。"
+    }
+    $confirm = [System.Windows.MessageBox]::Show(
+        "$hint`n`n訓練流程會先停止目前即時翻譯以釋放 GPU 顯存，完成後將自動匯入 Ollama 並自動清理所有訓練暫存與快取空間。`n`n是否立即開始訓練？",
+        "啟動 Gemini → 本機 Ollama 蒸餾訓練",
+        "YesNo",
+        "Question"
+    )
+    if ($confirm -ne "Yes") { return }
+
+    Stop-TranslationEngine
+    $pyExe = Join-Path $workDir ".venv\Scripts\python.exe"
+    $trainScript = Join-Path $workDir "training\train_qwen_sub.py"
+    $forceFlag = if ($count -lt 100) { " --force" } else { "" }
+    $cmd = "Set-Location '$workDir'; & '$pyExe' -u '$trainScript' --from-gemini-logs --mix-hf 600 --epochs 1.5 --auto-clean$forceFlag"
+    Start-Process "powershell.exe" -ArgumentList "-NoExit -ExecutionPolicy Bypass -Command `"$cmd`"" -WorkingDirectory $workDir
 })
 
 $runtimeLogBtn.Add_Click({
