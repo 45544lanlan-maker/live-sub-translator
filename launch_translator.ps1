@@ -15,11 +15,11 @@ $script:RuntimeLog  = Join-Path $workDir "logs\runtime.log"
 <Window Icon="C:\live-sub-translator\app.ico" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
-        Title="即時雙語字幕系統"
-        Width="710"
-        Height="720"
-        MinWidth="600"
-        MinHeight="500"
+        Title="全場景即時翻譯軟體 · Live Sub Translator"
+        Width="720"
+        Height="780"
+        MinWidth="620"
+        MinHeight="540"
         WindowStartupLocation="CenterScreen"
         WindowStyle="None"
         AllowsTransparency="True"
@@ -120,6 +120,36 @@ $script:RuntimeLog  = Join-Path $workDir "logs\runtime.log"
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
                                 <Setter TargetName="Bd" Property="Opacity" Value="0.82"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- 首頁三模式大卡片按鈕樣式 -->
+        <Style x:Key="HomeModeCardBtn" TargetType="Button">
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Margin" Value="0,0,0,12"/>
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="CardBd"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="1.5"
+                                CornerRadius="16"
+                                Padding="18,16">
+                            <ContentPresenter/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="CardBd" Property="Opacity" Value="0.93"/>
+                                <Setter TargetName="CardBd" Property="BorderThickness" Value="2"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="CardBd" Property="Opacity" Value="0.84"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -238,7 +268,7 @@ $script:RuntimeLog  = Join-Path $workDir "logs\runtime.log"
                                         </StackPanel>
                                     </Border>
                                 </StackPanel>
-                                <TextBlock Text="Gemini 原生聽音訊直譯 ＋ 本機微調 Whisper/Ollama 熱備援 · 快捷鍵 1-4 切換語言 · Enter 啟動"
+                                <TextBlock Text="先選場景：直播即聽即翻 · 聽音樂網搜同步歌詞 · 看影片抓官方字幕翻繁中"
                                            Foreground="#94A7C4"
                                            FontFamily="Microsoft JhengHei UI"
                                            FontSize="11.5"
@@ -253,8 +283,197 @@ $script:RuntimeLog  = Join-Path $workDir "logs\runtime.log"
                     </StackPanel>
                 </Grid>
 
+                <!-- ==================== 第 1 頁：首頁場景選擇 ==================== -->
+                <StackPanel x:Name="PageHome" Visibility="Visible">
+                    <TextBlock Text="請先選擇這次要使用的翻譯模式"
+                               Foreground="#E2E8F0"
+                               FontFamily="Microsoft JhengHei UI"
+                               FontSize="15"
+                               FontWeight="Bold"
+                               Margin="2,4,0,4"/>
+                    <TextBlock Text="選擇後會進入該模式專屬設定頁，隨時可按「← 切換模式」返回。"
+                               Foreground="#94A7C4"
+                               FontFamily="Microsoft JhengHei UI"
+                               FontSize="11.5"
+                               Margin="2,0,0,16"/>
+
+                    <!-- 模式 1：直播即時翻譯 -->
+                    <Button x:Name="HomeLiveBtn" Style="{StaticResource HomeModeCardBtn}"
+                            Background="#162844" BorderBrush="#38BDF8">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="52"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <Border Grid.Column="0" Width="44" Height="44" CornerRadius="12"
+                                    Background="#2638BDF8" BorderBrush="#6638BDF8" BorderThickness="1"
+                                    HorizontalAlignment="Left" VerticalAlignment="Center">
+                                <TextBlock Text="🔴" FontSize="20" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="4,0,12,0">
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock Text="[1] 直播即時翻譯" Foreground="#F8FAFC" FontFamily="Microsoft JhengHei UI" FontSize="16" FontWeight="Bold"/>
+                                    <Border Background="#2838BDF8" CornerRadius="6" Padding="7,1.5" Margin="8,0,0,0" VerticalAlignment="Center">
+                                        <TextBlock Text="LIVE 語音" Foreground="#7DD3FC" FontFamily="Microsoft JhengHei UI" FontSize="10" FontWeight="Bold"/>
+                                    </Border>
+                                </StackPanel>
+                                <TextBlock Text="即時監聽電腦音源 · Gemini 原生聽音訊直譯 ＋ 本機微調 Whisper/Ollama 熱備援 ＋ 自動蒸餾學習"
+                                           Foreground="#A8B8D0" FontFamily="Microsoft JhengHei UI" FontSize="11.5" TextWrapping="Wrap" Margin="0,5,0,0"/>
+                            </StackPanel>
+                            <TextBlock Grid.Column="2" Text="進入 →" Foreground="#7DD3FC" FontFamily="Microsoft JhengHei UI" FontSize="12.5" FontWeight="Bold" VerticalAlignment="Center"/>
+                        </Grid>
+                    </Button>
+
+                    <!-- 模式 2：聽音樂跟隨歌詞 -->
+                    <Button x:Name="HomeMusicBtn" Style="{StaticResource HomeModeCardBtn}"
+                            Background="#311834" BorderBrush="#F472B6">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="52"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <Border Grid.Column="0" Width="44" Height="44" CornerRadius="12"
+                                    Background="#28F472B6" BorderBrush="#66F472B6" BorderThickness="1"
+                                    HorizontalAlignment="Left" VerticalAlignment="Center">
+                                <TextBlock Text="🎵" FontSize="20" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="4,0,12,0">
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock Text="[2] 聽音樂跟隨歌詞" Foreground="#F8FAFC" FontFamily="Microsoft JhengHei UI" FontSize="16" FontWeight="Bold"/>
+                                    <Border Background="#28F472B6" CornerRadius="6" Padding="7,1.5" Margin="8,0,0,0" VerticalAlignment="Center">
+                                        <TextBlock Text="自動切歌同步" Foreground="#F9A8D4" FontFamily="Microsoft JhengHei UI" FontSize="10" FontWeight="Bold"/>
+                                    </Border>
+                                </StackPanel>
+                                <TextBlock Text="自動偵測 Spotify / YouTube Music / 瀏覽器正在播的歌 · 抓官方字幕或網搜同步歌詞翻成繁中即時跟隨"
+                                           Foreground="#C9B0CE" FontFamily="Microsoft JhengHei UI" FontSize="11.5" TextWrapping="Wrap" Margin="0,5,0,0"/>
+                            </StackPanel>
+                            <TextBlock Grid.Column="2" Text="進入 →" Foreground="#F9A8D4" FontFamily="Microsoft JhengHei UI" FontSize="12.5" FontWeight="Bold" VerticalAlignment="Center"/>
+                        </Grid>
+                    </Button>
+
+                    <!-- 模式 3：看影片官方字幕 -->
+                    <Button x:Name="HomeVideoBtn" Style="{StaticResource HomeModeCardBtn}"
+                            Background="#12312D" BorderBrush="#34D399">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="52"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <Border Grid.Column="0" Width="44" Height="44" CornerRadius="12"
+                                    Background="#2834D399" BorderBrush="#6634D399" BorderThickness="1"
+                                    HorizontalAlignment="Left" VerticalAlignment="Center">
+                                <TextBlock Text="🎬" FontSize="20" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="4,0,12,0">
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock Text="[3] 看影片官方字幕" Foreground="#F8FAFC" FontFamily="Microsoft JhengHei UI" FontSize="16" FontWeight="Bold"/>
+                                    <Border Background="#2834D399" CornerRadius="6" Padding="7,1.5" Margin="8,0,0,0" VerticalAlignment="Center">
+                                        <TextBlock Text="官方字幕直翻" Foreground="#6EE7B7" FontFamily="Microsoft JhengHei UI" FontSize="10" FontWeight="Bold"/>
+                                    </Border>
+                                </StackPanel>
+                                <TextBlock Text="貼上 YouTube 影片網址 · 優先抓取官方手動字幕批次翻成台灣繁體中文 · 支援進度同步與匯出 .srt"
+                                           Foreground="#A5CFC6" FontFamily="Microsoft JhengHei UI" FontSize="11.5" TextWrapping="Wrap" Margin="0,5,0,0"/>
+                            </StackPanel>
+                            <TextBlock Grid.Column="2" Text="進入 →" Foreground="#6EE7B7" FontFamily="Microsoft JhengHei UI" FontSize="12.5" FontWeight="Bold" VerticalAlignment="Center"/>
+                        </Grid>
+                    </Button>
+
+                    <Grid Margin="2,6,2,0">
+                        <Button x:Name="HomeLogsBtn" Content="📂 開啟逐字稿／SRT 資料夾" HorizontalAlignment="Left" Style="{StaticResource ToolPillBtn}"/>
+                        <TextBlock Text="快捷鍵：按 1 / 2 / 3 快速選擇模式"
+                                   Foreground="#64748B" FontFamily="Microsoft JhengHei UI" FontSize="11"
+                                   HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                    </Grid>
+                </StackPanel>
+
+                <!-- ==================== 第 2 頁：該模式專屬細項設定頁 ==================== -->
+                <StackPanel x:Name="PageDetail" Visibility="Collapsed">
+                    <!-- 頂部返回導覽列 -->
+                    <Grid Margin="0,0,0,12">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button x:Name="BackHomeBtn" Content="← 切換模式"
+                                    Height="30" Padding="12,0" Margin="0,0,10,0"
+                                    Background="#1E293B" Foreground="#E2E8F0"
+                                    BorderBrush="#475569" BorderThickness="1"
+                                    FontFamily="Microsoft JhengHei UI" FontSize="12" FontWeight="Bold" Cursor="Hand"
+                                    ToolTip="返回首頁重新選擇直播、聽音樂或看影片模式（快捷鍵 Esc）"/>
+                            <Border x:Name="DetailModeBadge" Background="#1D334D" BorderBrush="#38BDF8" BorderThickness="1"
+                                    CornerRadius="9" Padding="11,4" VerticalAlignment="Center">
+                                <TextBlock x:Name="DetailModeBadgeText" Text="🔴 直播即時翻譯模式"
+                                           Foreground="#7DD3FC" FontFamily="Microsoft JhengHei UI" FontSize="12" FontWeight="Bold"/>
+                            </Border>
+                        </StackPanel>
+                    </Grid>
+
+                <!-- 聽音樂 / 看影片 專屬來源與時間軸同步面板 -->
+                <Border x:Name="MediaModeCard" Visibility="Collapsed"
+                        Background="#17203A" BorderBrush="#38BDF8" BorderThickness="1.2"
+                        CornerRadius="14" Padding="15,12" Margin="0,0,0,11">
+                    <StackPanel>
+                        <Grid Margin="0,0,0,6">
+                            <TextBlock x:Name="MediaCardTitle" Text="🎵 音樂來源（留空即自動偵測正在播的歌）"
+                                       Foreground="#F9A8D4" FontFamily="Microsoft JhengHei UI" FontSize="12" FontWeight="Bold"/>
+                            <CheckBox x:Name="AutoSmtcChk" Content="🎧 自動偵測播放器與跟隨時間軸 (SMTC)"
+                                      IsChecked="True" HorizontalAlignment="Right"
+                                      Foreground="#7DD3FC" FontFamily="Microsoft JhengHei UI" FontSize="11" FontWeight="SemiBold"
+                                      VerticalContentAlignment="Center" Cursor="Hand"
+                                      ToolTip="自動讀取 Spotify / YouTube Music / Chrome / Edge 的歌名與播放秒數，切歌自動切換歌詞"/>
+                        </Grid>
+                        <Grid Margin="0,0,0,6">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="30"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBox x:Name="MediaInputBox" Grid.Column="0" Height="30" Padding="8,5"
+                                     Background="#0E1324" Foreground="#F8FAFC" BorderBrush="#36466B" CaretBrush="#38BDF8"
+                                     FontFamily="Microsoft JhengHei UI" FontSize="12"
+                                     ToolTip="可貼上 YouTube / YouTube Music 網址，或直接輸入歌名／歌手（留空則由 Windows SMTC 自動偵測正在播放的音樂）"/>
+                            <Button x:Name="ClearMediaBtn" Grid.Column="1" Content="✕" Height="30" Margin="5,0,0,0"
+                                    Background="#222D47" Foreground="#94A3B8" BorderBrush="#37486B" BorderThickness="1"
+                                    FontSize="11" Cursor="Hand" ToolTip="清空網址／歌名"/>
+                        </Grid>
+                        <TextBlock x:Name="MediaCardHint"
+                                   Text="💡 聽音樂模式：貼 YouTube 網址會優先抓官方字幕；若無字幕或留空，自動從網路搜尋同步時間軸歌詞並翻成繁體中文跟隨播放。"
+                                   Foreground="#94A7C4" FontFamily="Microsoft JhengHei UI" FontSize="10.5" TextWrapping="Wrap" Margin="0,0,0,8"/>
+
+                        <!-- 即時播放進度與字幕偏移微調列 -->
+                        <Border Background="#10172A" BorderBrush="#28375A" BorderThickness="1" CornerRadius="9" Padding="10,7">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                </Grid.RowDefinitions>
+                                <TextBlock x:Name="MediaProgressText" Grid.Row="0"
+                                           Text="⏳ 待機中 · 啟動後自動顯示曲目進度與翻譯狀態"
+                                           Foreground="#CBD5E1" FontFamily="Microsoft JhengHei UI" FontSize="11" Margin="0,0,0,6"
+                                           TextTrimming="CharacterEllipsis"/>
+                                <StackPanel Grid.Row="1" Orientation="Horizontal">
+                                    <Button x:Name="MediaPauseBtn" Content="⏯ 暫停/繼續" Height="25" Padding="9,0" Margin="0,0,5,0"
+                                            Background="#1E293B" Foreground="#F8FAFC" BorderBrush="#475569" BorderThickness="1" FontSize="11" Cursor="Hand"/>
+                                    <Button x:Name="MediaBack2Btn" Content="⏪ -2s" Height="25" Padding="8,0" Margin="0,0,4,0"
+                                            Background="#1E293B" Foreground="#7DD3FC" BorderBrush="#334155" BorderThickness="1" FontSize="11" Cursor="Hand"/>
+                                    <Button x:Name="MediaBackHalfBtn" Content="◀ -0.5s" Height="25" Padding="8,0" Margin="0,0,4,0"
+                                            Background="#1E293B" Foreground="#7DD3FC" BorderBrush="#334155" BorderThickness="1" FontSize="11" Cursor="Hand"/>
+                                    <Button x:Name="MediaResetOffBtn" Content="0s" Height="25" Padding="7,0" Margin="0,0,4,0"
+                                            Background="#1E293B" Foreground="#CBD5E1" BorderBrush="#334155" BorderThickness="1" FontSize="11" Cursor="Hand" ToolTip="重設偏移為 0 秒"/>
+                                    <Button x:Name="MediaFwdHalfBtn" Content="+0.5s ▶" Height="25" Padding="8,0" Margin="0,0,4,0"
+                                            Background="#1E293B" Foreground="#6EE7B7" BorderBrush="#334155" BorderThickness="1" FontSize="11" Cursor="Hand"/>
+                                    <Button x:Name="MediaFwd2Btn" Content="+2s ⏩" Height="25" Padding="8,0" Margin="0,0,8,0"
+                                            Background="#1E293B" Foreground="#6EE7B7" BorderBrush="#334155" BorderThickness="1" FontSize="11" Cursor="Hand"/>
+                                    <Button x:Name="MediaExportSrtBtn" Content="💾 匯出 .srt" Height="25" Padding="9,0"
+                                            Background="#1A365D" Foreground="#FDE68A" BorderBrush="#38BDF8" BorderThickness="1" FontSize="11" FontWeight="Bold" Cursor="Hand"
+                                            ToolTip="將已翻好的雙語歌詞／官方字幕匯出成 .srt 字幕檔至 logs 資料夾"/>
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+                    </StackPanel>
+                </Border>
+
                 <!-- 語言選擇 2×2 活力卡片區 -->
-                <Grid Margin="0,0,0,6">
+                <Grid x:Name="LangCardGrid" Margin="0,0,0,6">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="10"/>
@@ -327,18 +546,18 @@ $script:RuntimeLog  = Join-Path $workDir "logs\runtime.log"
                 </Grid>
 
                 <!-- 核心模型與效能模式設定區 -->
-                <Border Background="#161D32" BorderBrush="#2D3B5B" BorderThickness="1" CornerRadius="14" Padding="15,13" Margin="0,0,0,11">
+                <Border x:Name="LiveEngineCard" Background="#161D32" BorderBrush="#2D3B5B" BorderThickness="1" CornerRadius="14" Padding="15,13" Margin="0,0,0,11">
                     <StackPanel>
-                        <Grid Margin="0,0,0,10">
+                        <Grid x:Name="LiveEngineRow" Margin="0,0,0,10">
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="1.15*"/>
-                                <ColumnDefinition Width="10"/>
+                                <ColumnDefinition x:Name="AsrColDef" Width="1.15*"/>
+                                <ColumnDefinition x:Name="Gap1ColDef" Width="10"/>
                                 <ColumnDefinition Width="1*"/>
-                                <ColumnDefinition Width="10"/>
-                                <ColumnDefinition Width="0.9*"/>
+                                <ColumnDefinition x:Name="Gap2ColDef" Width="10"/>
+                                <ColumnDefinition x:Name="PerfColDef" Width="0.9*"/>
                             </Grid.ColumnDefinitions>
 
-                            <StackPanel Grid.Column="0">
+                            <StackPanel x:Name="AsrPanel" Grid.Column="0">
                                 <TextBlock Text="語音辨識模型 (Whisper)" Foreground="#7DD3FC" FontFamily="Microsoft JhengHei UI" FontSize="11" FontWeight="Bold" Margin="0,0,0,5"/>
                                 <ComboBox x:Name="AsrModelBox" SelectedIndex="0" Height="29" FontFamily="Microsoft JhengHei UI" FontSize="11.5">
                                     <ComboBoxItem Content="whisper-large-v3-turbo-ko (微調專屬)" Tag="models\whisper-large-v3-turbo-ko-ct2"/>
@@ -347,7 +566,7 @@ $script:RuntimeLog  = Join-Path $workDir "logs\runtime.log"
                                 </ComboBox>
                             </StackPanel>
 
-                            <StackPanel Grid.Column="2">
+                            <StackPanel x:Name="OllamaPanel" Grid.Column="2">
                                 <TextBlock Text="本機翻譯引擎 (Ollama)" Foreground="#C4B5FD" FontFamily="Microsoft JhengHei UI" FontSize="11" FontWeight="Bold" Margin="0,0,0,5"/>
                                 <ComboBox x:Name="ModelBox" SelectedIndex="0" Height="29" FontFamily="Microsoft JhengHei UI" FontSize="11.5">
                                     <ComboBoxItem Content="qwen2.5-sub-tw:3b (微調專屬 · 極速)" Tag="qwen2.5-sub-tw:3b"/>
@@ -357,7 +576,7 @@ $script:RuntimeLog  = Join-Path $workDir "logs\runtime.log"
                                 </ComboBox>
                             </StackPanel>
 
-                            <StackPanel Grid.Column="4">
+                            <StackPanel x:Name="PerfPanel" Grid.Column="4">
                                 <TextBlock Text="效能與流暢度模式" Foreground="#6EE7B7" FontFamily="Microsoft JhengHei UI" FontSize="11" FontWeight="Bold" Margin="0,0,0,5"/>
                                 <ComboBox x:Name="PerfModeBox" SelectedIndex="0" Height="29" FontFamily="Microsoft JhengHei UI" FontSize="11.5">
                                     <ComboBoxItem Content="⚡ 平衡高速 (推薦)" Tag="balanced"/>
@@ -367,7 +586,7 @@ $script:RuntimeLog  = Join-Path $workDir "logs\runtime.log"
                             </StackPanel>
                         </Grid>
 
-                        <StackPanel>
+                        <StackPanel x:Name="SubjectSection">
                             <TextBlock Text="直播主 / 團體（輸入後可立即聯網抓取關鍵字，或啟動時自動抓取給 Whisper 與 Ollama）" Foreground="#A8B8D0" FontFamily="Microsoft JhengHei UI" FontSize="11" FontWeight="SemiBold" Margin="0,0,0,5"/>
                             <Grid>
                                 <Grid.ColumnDefinitions>
@@ -543,13 +762,27 @@ $script:RuntimeLog  = Join-Path $workDir "logs\runtime.log"
                             </StackPanel>
                             <StackPanel Grid.Column="2">
                                 <TextBlock Text="字幕視窗尺寸（亦可直接拖曳邊框）" Foreground="#6EE7B7" FontFamily="Microsoft JhengHei UI" FontSize="11" FontWeight="Bold" Margin="0,0,0,4"/>
-                                <ComboBox x:Name="SubSizeBox" SelectedIndex="1" Height="26" FontFamily="Microsoft JhengHei UI" FontSize="11.5">
-                                    <ComboBoxItem Content="精巧 (800 × 250)" Tag="800x250"/>
-                                    <ComboBoxItem Content="標準 (1120 × 340)" Tag="1120x340"/>
-                                    <ComboBoxItem Content="寬螢幕 (1440 × 420)" Tag="1440x420"/>
-                                    <ComboBoxItem Content="大劇院 (1680 × 480)" Tag="1680x480"/>
+                                <ComboBox x:Name="SubSizeBox" SelectedIndex="0" Height="26" FontFamily="Microsoft JhengHei UI" FontSize="11.5">
+                                    <ComboBoxItem Content="迷你條 (760 × 140 · 最不擋視線)" Tag="760x140"/>
+                                    <ComboBoxItem Content="精巧 (880 × 195)" Tag="880x195"/>
+                                    <ComboBoxItem Content="標準 (1080 × 285)" Tag="1080x285"/>
+                                    <ComboBoxItem Content="寬螢幕 (1360 × 360)" Tag="1360x360"/>
                                 </ComboBox>
                             </StackPanel>
+                        </Grid>
+
+                        <Grid Margin="0,10,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0" Text="字幕底色風格：" Foreground="#FDE68A" FontFamily="Microsoft JhengHei UI" FontSize="11" FontWeight="Bold" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                            <ComboBox x:Name="SubBgStyleBox" Grid.Column="1" SelectedIndex="0" Height="26" FontFamily="Microsoft JhengHei UI" FontSize="11.5">
+                                <ComboBoxItem Content="🎬 透明無框（電影字幕 · 移開滑鼠自動隱藏工具列、空白穿透點擊）" Tag="0"/>
+                                <ComboBoxItem Content="✨ 純字浮動（極致透明 · 完全無底框、文字加強陰影）" Tag="1"/>
+                                <ComboBoxItem Content="🌫 輕霧玻璃（半透明柔光底框）" Tag="2"/>
+                                <ComboBoxItem Content="🖥 深色高對比（完整深色卡片）" Tag="3"/>
+                            </ComboBox>
                         </Grid>
 
                         <Grid Margin="0,10,0,0">
@@ -587,6 +820,7 @@ $script:RuntimeLog  = Join-Path $workDir "logs\runtime.log"
                         </Button.Background>
                     </Button>
                 </Grid>
+                </StackPanel> <!-- End PageDetail -->
                 </StackPanel>
             </ScrollViewer>
 
@@ -623,7 +857,40 @@ $window = [Windows.Markup.XamlReader]::Load($reader)
 
 $minBtn          = $window.FindName("MinBtn")
 $closeBtn        = $window.FindName("CloseBtn")
+$pageHome        = $window.FindName("PageHome")
+$pageDetail      = $window.FindName("PageDetail")
+$homeLiveBtn     = $window.FindName("HomeLiveBtn")
+$homeMusicBtn    = $window.FindName("HomeMusicBtn")
+$homeVideoBtn    = $window.FindName("HomeVideoBtn")
+$homeLogsBtn     = $window.FindName("HomeLogsBtn")
+$backHomeBtn     = $window.FindName("BackHomeBtn")
+$detailModeBadge = $window.FindName("DetailModeBadge")
+$detailModeBadgeText = $window.FindName("DetailModeBadgeText")
+$langCardGrid    = $window.FindName("LangCardGrid")
+$asrColDef       = $window.FindName("AsrColDef")
+$gap1ColDef      = $window.FindName("Gap1ColDef")
+$gap2ColDef      = $window.FindName("Gap2ColDef")
+$perfColDef      = $window.FindName("PerfColDef")
+$asrPanel        = $window.FindName("AsrPanel")
+$perfPanel       = $window.FindName("PerfPanel")
+$subjectSection  = $window.FindName("SubjectSection")
+$mediaModeCard   = $window.FindName("MediaModeCard")
+$mediaCardTitle  = $window.FindName("MediaCardTitle")
+$mediaCardHint   = $window.FindName("MediaCardHint")
+$mediaInputBox   = $window.FindName("MediaInputBox")
+$clearMediaBtn   = $window.FindName("ClearMediaBtn")
+$autoSmtcChk     = $window.FindName("AutoSmtcChk")
+$mediaProgressText = $window.FindName("MediaProgressText")
+$mediaPauseBtn   = $window.FindName("MediaPauseBtn")
+$mediaBack2Btn   = $window.FindName("MediaBack2Btn")
+$mediaBackHalfBtn = $window.FindName("MediaBackHalfBtn")
+$mediaResetOffBtn = $window.FindName("MediaResetOffBtn")
+$mediaFwdHalfBtn = $window.FindName("MediaFwdHalfBtn")
+$mediaFwd2Btn    = $window.FindName("MediaFwd2Btn")
+$mediaExportSrtBtn = $window.FindName("MediaExportSrtBtn")
+$liveEngineRow   = $window.FindName("LiveEngineRow")
 $statusBadge     = $window.FindName("StatusBadge")
+$script:CurrentSceneMode = "live"
 $statusDot       = $window.FindName("StatusDot")
 $statusBadgeText = $window.FindName("StatusBadgeText")
 $optKo           = $window.FindName("OptKo")
@@ -655,6 +922,7 @@ $subFontLabel      = $window.FindName("SubFontLabel")
 $subFontDownBtn    = $window.FindName("SubFontDownBtn")
 $subFontUpBtn      = $window.FindName("SubFontUpBtn")
 $subSizeBox        = $window.FindName("SubSizeBox")
+$subBgStyleBox     = $window.FindName("SubBgStyleBox")
 $mainResizeGrip    = $window.FindName("MainResizeGrip")
 $overlayLayoutFile = Join-Path $workDir "logs\overlay_layout.json"
 $script:SuppressOverlaySync = $false
@@ -702,7 +970,7 @@ function Format-WinArg([string]$arg) {
     return '"' + $escaped + '"'
 }
 
-function Save-AppConfig([string]$apiKeyPlain, [string]$cloudModelVal, [string]$asrModelVal, [string]$llmModelVal, [string]$perfModeVal, [string]$langVal, [bool]$privacyVal) {
+function Save-AppConfig([string]$apiKeyPlain, [string]$cloudModelVal, [string]$asrModelVal, [string]$llmModelVal, [string]$perfModeVal, [string]$langVal, [bool]$privacyVal, [string]$appModeVal = "live") {
     try {
         $logDir = Split-Path -Parent $configFile
         if (-not (Test-Path -LiteralPath $logDir)) { New-Item -ItemType Directory -Path $logDir | Out-Null }
@@ -714,6 +982,7 @@ function Save-AppConfig([string]$apiKeyPlain, [string]$cloudModelVal, [string]$a
             perfMode        = $perfModeVal
             lang            = $langVal
             privacyMode     = $privacyVal
+            appMode         = $appModeVal
         }
         $cfgJson = ConvertTo-Json -InputObject $cfgObj -Depth 2
         [System.IO.File]::WriteAllText($configFile, $cfgJson, (New-Object System.Text.UTF8Encoding $false))
@@ -737,6 +1006,152 @@ function New-FrozenGradient([string]$c1, [string]$c2) {
     $g.Freeze()
     return $g
 }
+
+function Get-CurrentSceneMode {
+    return $script:CurrentSceneMode
+}
+
+$modeLiveBg       = New-FrozenBrush "#1D334D"
+$modeLiveBorder   = New-FrozenBrush "#38BDF8"
+$modeLiveText     = New-FrozenBrush "#7DD3FC"
+$modeMusicBg      = New-FrozenBrush "#3A1D38"
+$mediaBorderPink  = New-FrozenBrush "#F472B6"
+$mediaTitlePink   = New-FrozenBrush "#F9A8D4"
+$modeVideoBg      = New-FrozenBrush "#163834"
+$mediaBorderGreen = New-FrozenBrush "#34D399"
+$mediaTitleGreen  = New-FrozenBrush "#6EE7B7"
+
+function Update-SceneModeUI {
+    $m = Get-CurrentSceneMode
+    $isRunning = ($null -ne $script:PythonProc -and -not $script:PythonProc.HasExited)
+    if ($m -eq "live") {
+        $detailModeBadge.Background  = $modeLiveBg
+        $detailModeBadge.BorderBrush = $modeLiveBorder
+        $detailModeBadgeText.Text    = "🔴 直播即時翻譯模式"
+        $detailModeBadgeText.Foreground = $modeLiveText
+
+        $mediaModeCard.Visibility  = [System.Windows.Visibility]::Collapsed
+        $langCardGrid.Visibility   = [System.Windows.Visibility]::Visible
+        $asrPanel.Visibility       = [System.Windows.Visibility]::Visible
+        $perfPanel.Visibility      = [System.Windows.Visibility]::Visible
+        $asrColDef.Width           = [System.Windows.GridLength]::new(1.15, [System.Windows.GridUnitType]::Star)
+        $gap1ColDef.Width          = [System.Windows.GridLength]::new(10)
+        $gap2ColDef.Width          = [System.Windows.GridLength]::new(10)
+        $perfColDef.Width          = [System.Windows.GridLength]::new(0.9, [System.Windows.GridUnitType]::Star)
+        $liveEngineRow.Margin      = [System.Windows.Thickness]::new(0, 0, 0, 10)
+        $subjectSection.Visibility = [System.Windows.Visibility]::Visible
+        $glossaryBtn.Visibility    = [System.Windows.Visibility]::Visible
+        $distillBtn.Visibility     = [System.Windows.Visibility]::Visible
+        if (-not $isRunning) { $toggleBtn.Content = "▶ 啟動直播即時翻譯" }
+    } elseif ($m -eq "music") {
+        $detailModeBadge.Background  = $modeMusicBg
+        $detailModeBadge.BorderBrush = $mediaBorderPink
+        $detailModeBadgeText.Text    = "🎵 聽音樂跟隨歌詞模式"
+        $detailModeBadgeText.Foreground = $mediaTitlePink
+
+        $mediaModeCard.Visibility  = [System.Windows.Visibility]::Visible
+        $mediaModeCard.BorderBrush = $mediaBorderPink
+        $mediaCardTitle.Text       = "🎵 音樂網址 / 歌名（留空即自動偵測正在播的歌）"
+        $mediaCardTitle.Foreground = $mediaTitlePink
+        $autoSmtcChk.Content       = "🎧 自動偵測播放器與跟隨時間軸 (SMTC)"
+        $mediaCardHint.Text        = "💡 貼 YouTube / YT Music 網址優先抓官方字幕；若無字幕或留空，自動從網路搜尋同步歌詞並翻成繁中跟隨播放（切歌自動換詞）。"
+
+        $langCardGrid.Visibility   = [System.Windows.Visibility]::Collapsed
+        $asrPanel.Visibility       = [System.Windows.Visibility]::Collapsed
+        $perfPanel.Visibility      = [System.Windows.Visibility]::Collapsed
+        $asrColDef.Width           = [System.Windows.GridLength]::new(0)
+        $gap1ColDef.Width          = [System.Windows.GridLength]::new(0)
+        $gap2ColDef.Width          = [System.Windows.GridLength]::new(0)
+        $perfColDef.Width          = [System.Windows.GridLength]::new(0)
+        $liveEngineRow.Margin      = [System.Windows.Thickness]::new(0)
+        $subjectSection.Visibility = [System.Windows.Visibility]::Collapsed
+        $glossaryBtn.Visibility    = [System.Windows.Visibility]::Collapsed
+        $distillBtn.Visibility     = [System.Windows.Visibility]::Collapsed
+        if (-not $isRunning) { $toggleBtn.Content = "▶ 啟動音樂歌詞跟隨" }
+    } else {
+        $detailModeBadge.Background  = $modeVideoBg
+        $detailModeBadge.BorderBrush = $mediaBorderGreen
+        $detailModeBadgeText.Text    = "🎬 看影片官方字幕模式"
+        $detailModeBadgeText.Foreground = $mediaTitleGreen
+
+        $mediaModeCard.Visibility  = [System.Windows.Visibility]::Visible
+        $mediaModeCard.BorderBrush = $mediaBorderGreen
+        $mediaCardTitle.Text       = "🎬 YouTube 影片網址（抓取官方字幕翻成繁體中文）"
+        $mediaCardTitle.Foreground = $mediaTitleGreen
+        $autoSmtcChk.Content       = "🔄 自動跟隨瀏覽器播放進度 (SMTC)"
+        $mediaCardHint.Text        = "💡 請貼上 YouTube 影片網址（支援 &t=30s 起始秒數），優先抓取官方手動字幕並批次翻成繁中，可即時微調時間軸與匯出 .srt。"
+
+        $langCardGrid.Visibility   = [System.Windows.Visibility]::Visible
+        $asrPanel.Visibility       = [System.Windows.Visibility]::Collapsed
+        $perfPanel.Visibility      = [System.Windows.Visibility]::Collapsed
+        $asrColDef.Width           = [System.Windows.GridLength]::new(0)
+        $gap1ColDef.Width          = [System.Windows.GridLength]::new(0)
+        $gap2ColDef.Width          = [System.Windows.GridLength]::new(0)
+        $perfColDef.Width          = [System.Windows.GridLength]::new(0)
+        $liveEngineRow.Margin      = [System.Windows.Thickness]::new(0, 0, 0, 10)
+        $subjectSection.Visibility = [System.Windows.Visibility]::Visible
+        $glossaryBtn.Visibility    = [System.Windows.Visibility]::Collapsed
+        $distillBtn.Visibility     = [System.Windows.Visibility]::Collapsed
+        if (-not $isRunning) { $toggleBtn.Content = "▶ 啟動影片官方字幕" }
+    }
+}
+
+function Enter-SceneMode([string]$mode) {
+    $script:CurrentSceneMode = $mode
+    Update-SceneModeUI
+    $pageHome.Visibility   = [System.Windows.Visibility]::Collapsed
+    $pageDetail.Visibility = [System.Windows.Visibility]::Visible
+    if ($mode -eq "video") { [void]$mediaInputBox.Focus() }
+}
+
+function Return-ToHome {
+    if ($null -ne $script:PythonProc -and -not $script:PythonProc.HasExited) {
+        $ans = [System.Windows.MessageBox]::Show("目前正在翻譯中，是否停止翻譯並返回模式選擇頁？", "切換模式", "YesNo", "Question")
+        if ($ans -ne "Yes") { return }
+        Stop-TranslationEngine
+    }
+    $pageDetail.Visibility = [System.Windows.Visibility]::Collapsed
+    $pageHome.Visibility   = [System.Windows.Visibility]::Visible
+}
+
+$homeLiveBtn.Add_Click({ Enter-SceneMode "live" })
+$homeMusicBtn.Add_Click({ Enter-SceneMode "music" })
+$homeVideoBtn.Add_Click({ Enter-SceneMode "video" })
+$backHomeBtn.Add_Click({ Return-ToHome })
+$homeLogsBtn.Add_Click({
+    $logDir = Join-Path $workDir "logs"
+    if (-not (Test-Path -LiteralPath $logDir)) { New-Item -ItemType Directory -Path $logDir | Out-Null }
+    Start-Process "explorer.exe" -ArgumentList $logDir
+})
+$clearMediaBtn.Add_Click({ $mediaInputBox.Text = ""; $mediaInputBox.Focus() })
+
+$script:MediaCtrlFile  = Join-Path $workDir "logs\media_ctrl.json"
+$script:MediaStateFile = Join-Path $workDir "logs\media_state.json"
+$script:MediaStateTimer = $null
+
+function Send-MediaControl([string]$action, $val = $null) {
+    try {
+        $dir = Split-Path -Parent $script:MediaCtrlFile
+        if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir | Out-Null }
+        $obj = @{
+            action = $action
+            value  = $val
+            tsMs   = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+        }
+        [System.IO.File]::WriteAllText($script:MediaCtrlFile, (ConvertTo-Json $obj -Compress), (New-Object System.Text.UTF8Encoding $false))
+    } catch {}
+}
+
+$mediaPauseBtn.Add_Click({ Send-MediaControl "toggle_pause" })
+$mediaBack2Btn.Add_Click({ Send-MediaControl "offset_delta" -2.0 })
+$mediaBackHalfBtn.Add_Click({ Send-MediaControl "offset_delta" -0.5 })
+$mediaResetOffBtn.Add_Click({ Send-MediaControl "offset_reset" 0.0 })
+$mediaFwdHalfBtn.Add_Click({ Send-MediaControl "offset_delta" 0.5 })
+$mediaFwd2Btn.Add_Click({ Send-MediaControl "offset_delta" 2.0 })
+$mediaExportSrtBtn.Add_Click({
+    Send-MediaControl "export_srt"
+    [System.Windows.MessageBox]::Show("已送出雙語 .srt 字幕匯出指令！檔案會儲存至 logs 資料夾（可點左下角「📂 逐字稿」查看）。", "匯出 .srt 字幕", "OK", "Information") | Out-Null
+})
 
 $ctaStartBrush     = New-FrozenGradient "#0EA5E9" "#6366F1"
 $ctaStopBrush      = New-FrozenGradient "#F43F5E" "#DC2626"
@@ -798,6 +1213,9 @@ if (Test-Path -LiteralPath $configFile) {
                 if ([string]$opt.Tag -eq [string]$cfg.lang) { $opt.IsChecked = $true; break }
             }
         }
+        if ($cfg.appMode) {
+            $script:CurrentSceneMode = [string]$cfg.appMode
+        }
         if ($migratedPlaintext) {
             $asrInit = if ($asrModelBox.SelectedItem -and $asrModelBox.SelectedItem.Tag) { [string]$asrModelBox.SelectedItem.Tag } else { "large-v3-turbo" }
             $llmInit = if ($modelBox.SelectedItem -and $modelBox.SelectedItem.Tag) { [string]$modelBox.SelectedItem.Tag } else { "qwen2.5:7b" }
@@ -808,6 +1226,7 @@ if (Test-Path -LiteralPath $configFile) {
         }
     } catch {}
 }
+Update-SceneModeUI
 
 # 載入直播主歷史名單（不分大小寫去重）
 $historyFile = Join-Path $workDir "logs\streamer_history.json"
@@ -828,17 +1247,19 @@ foreach ($item in $script:StreamerHistory) {
     [void]$subjectBox.Items.Add($item)
 }
 
-# 載入既有懸浮字幕字體與視窗尺寸設定並即時連動
-function Sync-OverlayLayoutFromLauncher([Nullable[double]]$fontSize = $null, [string]$sizeTag = "") {
+# 載入既有懸浮字幕字體、風格與視窗尺寸設定並即時連動
+function Sync-OverlayLayoutFromLauncher([Nullable[double]]$fontSize = $null, [string]$sizeTag = "", [Nullable[int]]$bgMode = $null) {
     if ($script:SuppressOverlaySync) { return }
     try {
         $dir = Split-Path -Parent $overlayLayoutFile
         if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir | Out-Null }
         $obj = @{
-            width       = 1120
-            height      = 340
+            width       = 860
+            height      = 175
             trnFontSize = 27
             bgMode      = 0
+            showHistory = $false
+            showSource  = $true
             updatedBy   = "launcher"
         }
         if (Test-Path -LiteralPath $overlayLayoutFile) {
@@ -850,6 +1271,8 @@ function Sync-OverlayLayoutFromLauncher([Nullable[double]]$fontSize = $null, [st
                 if ($null -ne $existing.top)         { $obj.top         = [int]$existing.top }
                 if ($null -ne $existing.trnFontSize) { $obj.trnFontSize = [int]$existing.trnFontSize }
                 if ($null -ne $existing.bgMode)      { $obj.bgMode      = [int]$existing.bgMode }
+                if ($null -ne $existing.showHistory) { $obj.showHistory = [bool]$existing.showHistory }
+                if ($null -ne $existing.showSource)  { $obj.showSource  = [bool]$existing.showSource }
             } catch {}
         }
         if ($null -ne $fontSize) {
@@ -858,6 +1281,9 @@ function Sync-OverlayLayoutFromLauncher([Nullable[double]]$fontSize = $null, [st
         if ($sizeTag -match '^(\d+)x(\d+)$') {
             $obj.width  = [int]$Matches[1]
             $obj.height = [int]$Matches[2]
+        }
+        if ($null -ne $bgMode) {
+            $obj.bgMode = [int][Math]::Max(0, [Math]::Min(3, $bgMode))
         }
         $json = ConvertTo-Json -InputObject $obj -Depth 2
         [System.IO.File]::WriteAllText($overlayLayoutFile, $json, (New-Object System.Text.UTF8Encoding $false))
@@ -875,6 +1301,9 @@ if (Test-Path -LiteralPath $overlayLayoutFile) {
         }
         if ($null -ne $ovCfg.width -and $null -ne $ovCfg.height) {
             Select-ComboByTag $subSizeBox "$([int]$ovCfg.width)x$([int]$ovCfg.height)"
+        }
+        if ($null -ne $ovCfg.bgMode) {
+            Select-ComboByTag $subBgStyleBox "$([int]$ovCfg.bgMode)"
         }
     } catch {} finally {
         $script:SuppressOverlaySync = $false
@@ -898,6 +1327,12 @@ $subFontUpBtn.Add_Click({
 $subSizeBox.Add_SelectionChanged({
     if ($null -ne $subSizeBox.SelectedItem -and $subSizeBox.SelectedItem.Tag) {
         Sync-OverlayLayoutFromLauncher -sizeTag ([string]$subSizeBox.SelectedItem.Tag)
+    }
+})
+
+$subBgStyleBox.Add_SelectionChanged({
+    if ($null -ne $subBgStyleBox.SelectedItem -and $null -ne $subBgStyleBox.SelectedItem.Tag) {
+        Sync-OverlayLayoutFromLauncher -bgMode ([int]$subBgStyleBox.SelectedItem.Tag)
     }
 })
 
@@ -1338,6 +1773,9 @@ function Stop-TranslationEngine {
     if ($null -ne $script:HealthTimer) {
         try { $script:HealthTimer.Stop() } catch {}
     }
+    if ($null -ne $script:MediaStateTimer) {
+        try { $script:MediaStateTimer.Stop() } catch {}
+    }
     foreach ($sub in $script:EventSubs) {
         try { Unregister-Event -SubscriptionId $sub.Id -ErrorAction SilentlyContinue } catch {}
     }
@@ -1359,7 +1797,6 @@ function Stop-TranslationEngine {
     $liveSubFile = Join-Path $workDir "windows-client\live-sub.json"
     Remove-Item -LiteralPath $liveSubFile -Force -ErrorAction SilentlyContinue
 
-    $toggleBtn.Content = "▶ 啟動即時翻譯"
     $toggleBtn.Background = $ctaStartBrush
     $statusBadge.Background = $badgeIdleBg
     $statusBadge.BorderBrush = $badgeIdleBorder
@@ -1368,6 +1805,8 @@ function Stop-TranslationEngine {
     $statusDot.Opacity = 1.0
     $statusBadgeText.Text = "待機中"
     $statusBadgeText.Foreground = $badgeIdleText
+    $mediaProgressText.Text = "⏳ 待機中 · 啟動後自動顯示曲目進度與翻譯狀態"
+    Update-SceneModeUI
 }
 
 function Stop-GlossaryFetchProcess {
@@ -1409,6 +1848,14 @@ function Start-TranslationEngine {
     $subjectName = ($subjectBox.Text -replace '[\x00-\x1f<>`"\\]+', ' ').Trim()
     if ($subjectName.Length -gt 60) { $subjectName = $subjectName.Substring(0, 60) }
 
+    $sceneMode = Get-CurrentSceneMode
+    $mediaRaw = ($mediaInputBox.Text -replace '[\x00-\x1f<>`"\\]+', ' ').Trim()
+    if ($sceneMode -eq "video" -and [string]::IsNullOrWhiteSpace($mediaRaw)) {
+        [System.Windows.MessageBox]::Show("請先在上方貼上 YouTube 影片網址，系統才能抓取官方字幕並翻譯成繁體中文！", "看影片模式", "OK", "Information") | Out-Null
+        $mediaInputBox.Focus()
+        return
+    }
+
     # 更新直播主歷史紀錄
     Save-StreamerHistory $subjectName
 
@@ -1416,43 +1863,55 @@ function Start-TranslationEngine {
     $ovPath = Join-Path $workDir "windows-client\overlay.ps1"
     $script:OverlayProc = Start-Process -FilePath "powershell.exe" -ArgumentList "-STA -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$ovPath`"" -WorkingDirectory $workDir -PassThru
 
-    # 2. 無黑框背景啟動 Python 語音翻譯管線，金鑰僅經由子程序環境變數傳遞（絕不出現於命令列）
+    # 2. 無黑框背景啟動對應 Python 管線，金鑰僅經由子程序環境變數傳遞（絕不出現於命令列）
     $pyExe = Join-Path $workDir ".venv\Scripts\python.exe"
-    $pyScript = Join-Path $workDir "python-pipeline\live_translator.py"
-
     $apiKeyVal = $apiKeyBox.Password.Trim()
     $cloudSel = $cloudModelBox.SelectedItem
-    $cloudModelVal = if ($cloudSel -and $cloudSel.Tag) { [string]$cloudSel.Tag } else { "gemini-4-hydrogen" }
+    $cloudModelVal = if ($cloudSel -and $cloudSel.Tag) { [string]$cloudSel.Tag } else { "gemini-3.5-flash-lite" }
     $privacyVal = [bool]$privacyModeChk.IsChecked
 
-    Save-AppConfig $apiKeyVal $cloudModelVal $asrModelVal $llmModel $perfModeVal $selectedLang $privacyVal
+    Save-AppConfig $apiKeyVal $cloudModelVal $asrModelVal $llmModel $perfModeVal $selectedLang $privacyVal $sceneMode
 
-    $pyArgsList = @(
-        "-u", "-X", "utf8", (Format-WinArg $pyScript),
-        "--asr-model", (Format-WinArg $asrModelVal),
-        "--llm", (Format-WinArg $llmModel),
-        "--cloud-model", (Format-WinArg $cloudModelVal)
-    )
-
-    if ($perfModeVal -eq "turbo") {
-        $pyArgsList += @("--asr-beam", "1", "--interim-interval", "0", "--no-refine")
-    } elseif ($perfModeVal -eq "accurate") {
-        $pyArgsList += @("--asr-beam", "3", "--interim-interval", "0.6")
+    if ($sceneMode -eq "live") {
+        $pyScript = Join-Path $workDir "python-pipeline\live_translator.py"
+        $pyArgsList = @(
+            "-u", "-X", "utf8", (Format-WinArg $pyScript),
+            "--asr-model", (Format-WinArg $asrModelVal),
+            "--llm", (Format-WinArg $llmModel),
+            "--cloud-model", (Format-WinArg $cloudModelVal)
+        )
+        if ($perfModeVal -eq "turbo") {
+            $pyArgsList += @("--asr-beam", "1", "--interim-interval", "0", "--no-refine")
+        } elseif ($perfModeVal -eq "accurate") {
+            $pyArgsList += @("--asr-beam", "3", "--interim-interval", "0.6")
+        } else {
+            $pyArgsList += @("--asr-beam", "2", "--interim-interval", "0.5")
+        }
+        if ($privacyVal) { $pyArgsList += "--no-save-transcript" }
+        if (-not [string]::IsNullOrWhiteSpace($selectedLang)) { $pyArgsList += @("--lang", (Format-WinArg $selectedLang)) }
+        if (-not [string]::IsNullOrWhiteSpace($subjectName)) { $pyArgsList += @("--subject", (Format-WinArg $subjectName)) }
     } else {
-        $pyArgsList += @("--asr-beam", "2", "--interim-interval", "0.5")
+        $pyScript = Join-Path $workDir "python-pipeline\media_sync_translator.py"
+        $pyArgsList = @(
+            "-u", "-X", "utf8", (Format-WinArg $pyScript),
+            "--mode", $sceneMode,
+            "--llm", (Format-WinArg $llmModel),
+            "--cloud-model", (Format-WinArg $cloudModelVal)
+        )
+        if (-not [string]::IsNullOrWhiteSpace($mediaRaw)) {
+            if ($mediaRaw -match '^https?://') {
+                $pyArgsList += @("--url", (Format-WinArg $mediaRaw))
+            } else {
+                $pyArgsList += @("--query", (Format-WinArg $mediaRaw))
+            }
+        }
+        if (-not [bool]$autoSmtcChk.IsChecked) { $pyArgsList += "--no-smtc" }
+        if ($privacyVal) { $pyArgsList += "--no-save-transcript" }
+        if (-not [string]::IsNullOrWhiteSpace($selectedLang)) { $pyArgsList += @("--lang", (Format-WinArg $selectedLang)) }
+        if (-not [string]::IsNullOrWhiteSpace($subjectName)) { $pyArgsList += @("--subject", (Format-WinArg $subjectName)) }
     }
 
-    if ($privacyVal) {
-        $pyArgsList += "--no-save-transcript"
-    }
-    if (-not [string]::IsNullOrWhiteSpace($selectedLang)) {
-        $pyArgsList += @("--lang", (Format-WinArg $selectedLang))
-    }
-    if (-not [string]::IsNullOrWhiteSpace($subjectName)) {
-        $pyArgsList += @("--subject", (Format-WinArg $subjectName))
-    }
-
-    [System.IO.File]::WriteAllText($script:RuntimeLog, "=== 啟動時間: $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') | 模式: $perfModeVal | 隱私無痕: $privacyVal ===`r`n", (New-Object System.Text.UTF8Encoding $false))
+    [System.IO.File]::WriteAllText($script:RuntimeLog, "=== 啟動時間: $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') | 場景: $sceneMode | 模式: $perfModeVal | 隱私無痕: $privacyVal ===`r`n", (New-Object System.Text.UTF8Encoding $false))
     Set-PrivateFileAcl $script:RuntimeLog
 
     $psi = New-Object System.Diagnostics.ProcessStartInfo
@@ -1502,16 +1961,59 @@ function Start-TranslationEngine {
     $statusBadge.BorderBrush = $badgeRunBorder
     $statusDot.Background = $badgeRunDot
     $statusDot.BeginAnimation([System.Windows.UIElement]::OpacityProperty, $pulseAnim)
-    $statusBadgeText.Text = "LIVE 運行中"
+    $statusBadgeText.Text = if ($sceneMode -eq "music") { "🎵 歌詞跟隨中" } elseif ($sceneMode -eq "video") { "🎬 影片字幕同步" } else { "LIVE 運行中" }
     $statusBadgeText.Foreground = $badgeRunText
 
-    # 監控背景管線健康狀態：若 Python 異常退出，自動還原按鈕與狀態燈避免誤判仍在運行
+    if ($sceneMode -ne "live") {
+        if ($null -eq $script:MediaStateTimer) {
+            $script:MediaStateTimer = New-Object System.Windows.Threading.DispatcherTimer
+            $script:MediaStateTimer.Interval = [TimeSpan]::FromMilliseconds(500)
+            $script:MediaStateTimer.Add_Tick({
+                if (-not (Test-Path -LiteralPath $script:MediaStateFile)) { return }
+                try {
+                    $ms = [System.IO.File]::ReadAllText($script:MediaStateFile, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
+                    $posM = [math]::Floor([double]$ms.positionSec / 60)
+                    $posS = [int]([double]$ms.positionSec % 60)
+                    $durM = [math]::Floor([double]$ms.durationSec / 60)
+                    $durS = [int]([double]$ms.durationSec % 60)
+                    $playIcon = if ($ms.playing) { "▶" } else { "⏸" }
+                    $offStr = if ([math]::Abs([double]$ms.offsetSec) -ge 0.05) { " · 偏移 $("{0:+0.0;-0.0}" -f [double]$ms.offsetSec)s" } else { "" }
+                    $tName = if ($ms.title) { [string]$ms.title } else { "等待偵測曲目..." }
+                    $mediaProgressText.Text = "$playIcon $("{0:00}:{1:00}" -f $posM, $posS)/$("{0:00}:{1:00}" -f $durM, $durS) · $tName [$($ms.sourceLabel) · 譯 $($ms.translatedCount)/$($ms.totalCount)]$offStr"
+                } catch {}
+            })
+        }
+        $script:MediaStateTimer.Start()
+    }
+
+    # 監控背景管線健康狀態：若 Python 異常退出，自動還原按鈕並提示最後錯誤訊息方便除錯
     if ($null -eq $script:HealthTimer) {
         $script:HealthTimer = New-Object System.Windows.Threading.DispatcherTimer
         $script:HealthTimer.Interval = [TimeSpan]::FromMilliseconds(1000)
         $script:HealthTimer.Add_Tick({
             if ($null -ne $script:PythonProc -and $script:PythonProc.HasExited) {
+                $exitCode = 0
+                try { $exitCode = $script:PythonProc.ExitCode } catch {}
                 Stop-TranslationEngine
+                if ($exitCode -ne 0) {
+                    $tailMsg = "背景翻譯管線異常結束（代碼 $exitCode）。"
+                    if (Test-Path -LiteralPath $script:RuntimeLog) {
+                        try {
+                            $lines = [System.IO.File]::ReadAllLines($script:RuntimeLog, [System.Text.Encoding]::UTF8)
+                            $nonEmpty = @($lines | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+                            if ($nonEmpty.Count -gt 0) {
+                                $lastLines = $nonEmpty | Select-Object -Last 6
+                                $tailMsg = ($lastLines -join "`n")
+                            }
+                        } catch {}
+                    }
+                    [System.Windows.MessageBox]::Show(
+                        "翻譯引擎已停止（代碼 $exitCode）：`n`n$tailMsg",
+                        "執行異常提示",
+                        "OK",
+                        "Warning"
+                    ) | Out-Null
+                }
             }
         })
     }
@@ -1637,11 +2139,23 @@ $window.Add_Closed({
 
 $window.Add_KeyDown({
     param($sender, $e)
-    if ($subjectBox.IsKeyboardFocusWithin) {
-        if ($e.Key -eq [System.Windows.Input.Key]::Enter) { Start-TranslationEngine }
+    if ($pageHome.Visibility -eq [System.Windows.Visibility]::Visible) {
+        switch ($e.Key) {
+            ([System.Windows.Input.Key]::D1)      { Enter-SceneMode "live" }
+            ([System.Windows.Input.Key]::NumPad1) { Enter-SceneMode "live" }
+            ([System.Windows.Input.Key]::D2)      { Enter-SceneMode "music" }
+            ([System.Windows.Input.Key]::NumPad2) { Enter-SceneMode "music" }
+            ([System.Windows.Input.Key]::D3)      { Enter-SceneMode "video" }
+            ([System.Windows.Input.Key]::NumPad3) { Enter-SceneMode "video" }
+        }
+        return
+    }
+    if ($subjectBox.IsKeyboardFocusWithin -or $mediaInputBox.IsKeyboardFocusWithin -or $apiKeyBox.IsKeyboardFocusWithin) {
+        if ($e.Key -eq [System.Windows.Input.Key]::Enter -and -not $apiKeyBox.IsKeyboardFocusWithin) { Start-TranslationEngine }
         return
     }
     switch ($e.Key) {
+        ([System.Windows.Input.Key]::Escape)  { Return-ToHome }
         ([System.Windows.Input.Key]::D1)      { $optKo.IsChecked = $true }
         ([System.Windows.Input.Key]::NumPad1) { $optKo.IsChecked = $true }
         ([System.Windows.Input.Key]::D2)      { $optJa.IsChecked = $true }

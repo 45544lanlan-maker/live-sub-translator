@@ -29,6 +29,7 @@ ALLOWED_YOUTUBE_HOSTS = frozenset({
     "youtube.com",
     "www.youtube.com",
     "m.youtube.com",
+    "music.youtube.com",
     "youtu.be",
 })
 

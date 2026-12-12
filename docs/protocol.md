@@ -36,11 +36,11 @@ Python 翻譯管線將辨識與翻譯結果寫入本機 JSON 檔案，Windows �
 | `state` | string | `"interim"` 表示辨識或翻譯中的內容；`"final"` 表示翻譯完成；`"loading"` / `"ready"` 僅用於 `type: "status"`。 |
 | `sourceLang` | string | 來源語言代碼；未指定時使用 Whisper 偵測結果。 |
 | `targetLang` | string | 翻譯目標語言，固定為 `"zh-TW"`。 |
-| `sourceText` | string | 語音辨識出的原文。 |
-| `translatedText` | string | Ollama 產生的繁體中文譯文。 |
+| `sourceText` | string | 語音辨識、官方字幕或動態歌詞原文。 |
+| `translatedText` | string | Gemini 或 Ollama 產生的台灣繁體中文譯文。 |
 | `history` | array | 最近幾句已定稿的 `segmentId`、`sourceText`、`translatedText`，供視窗顯示上文。 |
 | `engine` | string | 僅 `final` 封包：`"local"` 或 `"cloud"`，表示譯文來源。 |
-| `engineLabel` | string | 僅 `final` 封包：給人看的引擎說明。 |
+| `engineLabel` | string | 僅 `final` 封包：引擎與模式說明（如 `⚡ Gemini 3.5 Flash-Lite`、`💻 本機 Ollama`、`🎵 歌詞跟隨`、`🎬 官方字幕`）。 |
 | `latencyMs` | number | 僅 `final` 封包（選用）：本句翻譯耗時（毫秒）。 |
 | `timestamp` | number | Unix 毫秒時間戳。 |
 
